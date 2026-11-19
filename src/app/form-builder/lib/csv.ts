@@ -1,0 +1,137 @@
+/*
+ * Export a form as a CSV in the Google Sheet form layout that sessionCreator already reads
+ * (etl-data-flow `GsheetInterface.CSVFormQuestion` + `attach_display_conditions`): one row per
+ * question, `Theme` = section, `Options` one per line, matrix-rating as RATING_SCALE: / SUBJECTS:
+ * blocks, follow-ups via `Key` / `Show if Question` / `Show if Option`. A bilingual form adds
+ * `Question (Hindi)` and `Options (Hindi)` columns (the sheet flow itself ignores them).
+ * Not in the sheet: the form's title (used for the file name) and its header text.
+ */
+
+import { questionLabels } from './model';
+import { FormState, Lang, Question } from './types';
+
+const OTHER_OPTION_TEXT = 'Other';
+
+/** "a, b , c" -> ["a", "b", "c"] — the matrix-rating scale, split like quiz-backend does. */
+const splitScale = (value: string): string[] =>
+  value
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+/** The Options cell of a question, in one language. */
+function optionsCell(q: Question, lang: Lang): string {
+  switch (q.type) {
+    case 'single-choice':
+    case 'multi-choice':
+      return q.options.map((o) => o.text[lang].trim()).join('\n');
+    case 'single-choice-other': {
+      // The sheet lists only the real options; sessionCreator appends "Other" itself.
+      const options = [...q.options];
+      const last = options[options.length - 1];
+      if (last && last.text.en.trim().toLowerCase() === OTHER_OPTION_TEXT.toLowerCase())
+        options.pop();
+      return options.map((o) => o.text[lang].trim()).join('\n');
+    }
+    case 'matrix-rating':
+      return [
+        'RATING_SCALE:',
+        ...splitScale(q.scale[lang]),
+        '',
+        'SUBJECTS:',
+        ...q.rows.map((r) => r.text[lang].trim()),
+      ].join('\n');
+    case 'subjective':
+      return '';
+  }
+}
+
+/** One row per question, the header row first. */
+export function formToSheetRows(state: FormState): string[][] {
+  const hindi = state.langs.hi;
+  const labels = questionLabels(state);
+  const questions = new Map(state.sections.flatMap((s) => s.questions).map((q) => [q.id, q]));
+
+  const header = [
+    'Theme',
+    'Key',
+    'Baseline Questions',
+    ...(hindi ? ['Question (Hindi)'] : []),
+    'Question Type',
+    'Options',
+    ...(hindi ? ['Options (Hindi)'] : []),
+    'Mandatory',
+    'Show if Question',
+    'Show if Option',
+  ];
+
+  // The sheet groups questions by Theme, so every section needs its own non-empty name.
+  const used = new Map<string, number>();
+  const themes = state.sections.map((section, index) => {
+    const base = section.title.trim() || `Section ${index + 1}`;
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    return count === 1 ? base : `${base} (${count})`;
+  });
+
+  const rows = state.sections.flatMap((section, sIndex) =>
+    section.questions.map((q) => {
+      const trigger = q.cond.on && q.cond.src ? questions.get(q.cond.src) : undefined;
+      const showIfOption = trigger
+        ? trigger.options
+            .filter((o) => q.cond.opts.includes(o.id))
+            .map((o) => o.text.en.trim())
+            .join(', ')
+        : '';
+      return [
+        themes[sIndex],
+        labels[q.id],
+        q.text.en.trim(),
+        ...(hindi ? [q.text.hi.trim()] : []),
+        q.type,
+        optionsCell(q, 'en'),
+        ...(hindi ? [optionsCell(q, 'hi')] : []),
+        q.required ? 'Yes' : 'No',
+        trigger ? labels[trigger.id] : '',
+        showIfOption,
+      ];
+    })
+  );
+  return [header, ...rows];
+}
+
+/** RFC 4180: quote a cell that holds a comma, quote or line break; double inner quotes. */
+const csvCell = (value: string): string =>
+  /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+
+/** The CSV text (CRLF rows). Starts with a byte-order mark so Excel reads Hindi as UTF-8. */
+export function formToCsv(state: FormState): string {
+  return (
+    '﻿' +
+    formToSheetRows(state)
+      .map((row) => row.map(csvCell).join(','))
+      .join('\r\n')
+  );
+}
+
+/** A file name from the form title: "Study Habits (v2)" -> "Study Habits (v2).csv". */
+export function csvFileName(title: string): string {
+  const name = title
+    .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${name || 'form'}.csv`;
+}
+
+/** Download the form as a CSV file (browser only). */
+export function downloadFormCsv(state: FormState): void {
+  const blob = new Blob([formToCsv(state)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = csvFileName(state.name);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}

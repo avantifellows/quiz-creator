@@ -17,6 +17,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Copy,
+  Download,
   Eye,
   FileClock,
   Lock,
@@ -36,6 +37,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { createForm, saveForm } from '@/services/forms';
+import { downloadFormCsv } from '../lib/csv';
 import { toDefinition } from '../lib/definition';
 import { FormProblem, formProblems, newForm } from '../lib/model';
 import { reducer } from '../lib/reducer';
@@ -201,6 +203,14 @@ export function FormBuilder({
           </p>
         </div>
         <div className='flex items-center gap-2'>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => downloadFormCsv(state)}
+            title='Download the form as a CSV in the Google Sheet form layout (as shown here, unsaved edits included)'
+          >
+            <Download className='mr-1 h-4 w-4' /> Download CSV
+          </Button>
           {mode === 'locked' ? (
             <Button asChild>
               <Link href={`/forms/create?from=${formId}`}>
