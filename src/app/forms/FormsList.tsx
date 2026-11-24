@@ -45,6 +45,7 @@ import {
 import { deleteForm, getForm, getFormSessions } from '@/services/forms';
 import { downloadFormCsv } from '@/app/form-builder/lib/csv';
 import { fromDefinition } from '@/app/form-builder/lib/definition';
+import { ImportCsvDialog } from './ImportCsvDialog';
 import type { FormSession, FormSummary } from '@/app/form-builder/lib/definition';
 
 const LANG_LABEL: Record<string, string> = { en: 'EN', hi: 'HI' };
@@ -126,11 +127,14 @@ export function FormsList({
             Build a form once, then pick it when you create a form session.
           </p>
         </div>
-        <Button asChild>
-          <Link href='/forms/create'>
-            <Plus className='mr-1 h-4 w-4' /> Create form
-          </Link>
-        </Button>
+        <div className='flex items-center gap-2'>
+          <ImportCsvDialog />
+          <Button asChild>
+            <Link href='/forms/create'>
+              <Plus className='mr-1 h-4 w-4' /> Create form
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className='relative mb-4 max-w-sm'>

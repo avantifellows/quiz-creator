@@ -5,12 +5,32 @@
  * blocks, follow-ups via `Key` / `Show if Question` / `Show if Option`. A bilingual form adds
  * `Question (Hindi)` and `Options (Hindi)` columns (the sheet flow itself ignores them).
  * Not in the sheet: the form's title (used for the file name) and its header text.
+ * Import of the same format: csvImport.ts (decision D30).
  */
 
 import { questionLabels } from './model';
 import { FormState, Lang, Question } from './types';
 
 const OTHER_OPTION_TEXT = 'Other';
+
+/** The two columns a bilingual form adds (import: optional, as a pair). */
+export const HINDI_COLUMNS = ['Question (Hindi)', 'Options (Hindi)'] as const;
+
+/** The sheet's columns, in order; `hindi` adds the Hindi ones after their English column. */
+export function sheetColumns(hindi: boolean): string[] {
+  return [
+    'Theme',
+    'Key',
+    'Baseline Questions',
+    ...(hindi ? [HINDI_COLUMNS[0]] : []),
+    'Question Type',
+    'Options',
+    ...(hindi ? [HINDI_COLUMNS[1]] : []),
+    'Mandatory',
+    'Show if Question',
+    'Show if Option',
+  ];
+}
 
 /** "a, b , c" -> ["a", "b", "c"] — the matrix-rating scale, split like quiz-backend does. */
 const splitScale = (value: string): string[] =>
@@ -52,18 +72,7 @@ export function formToSheetRows(state: FormState): string[][] {
   const labels = questionLabels(state);
   const questions = new Map(state.sections.flatMap((s) => s.questions).map((q) => [q.id, q]));
 
-  const header = [
-    'Theme',
-    'Key',
-    'Baseline Questions',
-    ...(hindi ? ['Question (Hindi)'] : []),
-    'Question Type',
-    'Options',
-    ...(hindi ? ['Options (Hindi)'] : []),
-    'Mandatory',
-    'Show if Question',
-    'Show if Option',
-  ];
+  const header = sheetColumns(hindi);
 
   // The sheet groups questions by Theme, so every section needs its own non-empty name.
   const used = new Map<string, number>();
@@ -107,7 +116,7 @@ const csvCell = (value: string): string =>
 /** The CSV text (CRLF rows). Starts with a byte-order mark so Excel reads Hindi as UTF-8. */
 export function formToCsv(state: FormState): string {
   return (
-    '﻿' +
+    '\uFEFF' +
     formToSheetRows(state)
       .map((row) => row.map(csvCell).join(','))
       .join('\r\n')

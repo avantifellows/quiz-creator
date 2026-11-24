@@ -193,7 +193,7 @@ describe('formToCsv', () => {
     const state = seedExample();
     state.sections[0].questions[0].text.en = 'Say "hi", then\nanswer';
     const csv = formToCsv(state);
-    expect(csv.startsWith('﻿')).toBe(true);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(parseCsv(csv.slice(1))).toEqual(formToSheetRows(state));
   });
 });
