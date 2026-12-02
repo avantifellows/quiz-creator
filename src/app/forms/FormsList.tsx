@@ -305,9 +305,15 @@ function FormDetails({ form, onClose }: { form: FormSummary | null; onClose: () 
     setSessions(undefined);
     if (!form) return;
     let cancelled = false;
-    getFormSessions(form._id).then((rows) => {
-      if (!cancelled) setSessions(rows);
-    });
+    // getFormSessions returns null on a quiz-backend error, but the server action call itself
+    // can still fail (network, server timeout) — show "Could not load" instead of "Loading…".
+    getFormSessions(form._id)
+      .then((rows) => {
+        if (!cancelled) setSessions(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSessions(null);
+      });
     return () => {
       cancelled = true;
     };
