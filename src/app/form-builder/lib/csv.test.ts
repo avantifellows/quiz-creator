@@ -45,7 +45,7 @@ describe('formToSheetRows', () => {
     expect(header).toEqual([
       'Theme',
       'Key',
-      'Baseline Questions',
+      'Question',
       'Question Type',
       'Options',
       'Mandatory',
@@ -111,7 +111,7 @@ describe('formToSheetRows', () => {
     expect(header).toEqual([
       'Theme',
       'Key',
-      'Baseline Questions',
+      'Question',
       'Question (Hindi)',
       'Question Type',
       'Options',

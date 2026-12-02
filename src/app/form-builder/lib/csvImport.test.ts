@@ -8,8 +8,7 @@ import { formProblems, seedExample } from './model';
 import { reducer } from './reducer';
 import { FormState, Question } from './types';
 
-const HEADER =
-  'Theme,Key,Baseline Questions,Question Type,Options,Mandatory,Show if Question,Show if Option';
+const HEADER = 'Theme,Key,Question,Question Type,Options,Mandatory,Show if Question,Show if Option';
 
 function imported(csv: string, fileName = 'Test form.csv'): FormState {
   const result = formFromCsv(csv, fileName);
@@ -49,12 +48,12 @@ describe('formFromCsv — round trip with Download CSV', () => {
 
 describe('formFromCsv — column names', () => {
   it('refuses missing, extra and repeated columns, naming them', () => {
-    const result = formFromCsv('Theme,Question,Options,Options,Notes\nA,q,,,', 'x.csv');
+    const result = formFromCsv('Theme,Baseline Questions,Options,Options,Notes\nA,q,,,', 'x.csv');
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([
-      'Missing column(s): "Key", "Baseline Questions", "Question Type", "Mandatory", "Show if Question", "Show if Option".',
-      'Column(s) not in the format: "Question", "Notes".',
+      'Missing column(s): "Key", "Question", "Question Type", "Mandatory", "Show if Question", "Show if Option".',
+      'Column(s) not in the format: "Baseline Questions", "Notes".',
       'Column(s) given twice: "Options".',
     ]);
   });
@@ -70,7 +69,7 @@ describe('formFromCsv — column names', () => {
 
   it('accepts the columns in any order, with spaces, and ignores an empty trailing column', () => {
     const state = imported(
-      ' Question Type ,Theme,Baseline Questions,Key,Options,Mandatory,Show if Question,Show if Option,\n' +
+      ' Question Type ,Theme,Question,Key,Options,Mandatory,Show if Question,Show if Option,\n' +
         'subjective,A,Why?,1,,No,,,\n'
     );
     expect(questions(state)).toHaveLength(1);

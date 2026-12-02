@@ -36,7 +36,7 @@ export const COLUMN_GUIDE: { column: string; help: string }[] = [
     help: 'Section name. Rows with the same Theme next to each other form a section.',
   },
   { column: 'Key', help: 'A short name for the question (e.g. 1, 1a), used by Show if Question.' },
-  { column: 'Baseline Questions', help: 'The question text (English).' },
+  { column: 'Question', help: 'The question text (English).' },
   {
     column: 'Question Type',
     help: 'single-choice, single-choice-other, multi-choice, subjective or matrix-rating.',
@@ -94,7 +94,7 @@ function rowQuestion(cell: (column: string) => string): Question {
   const known = QUESTION_TYPES.find((t) => t === rawType.toLowerCase());
   const q = newQuestion(known ?? 'subjective');
   if (!known) q.importType = { type: rawType, options: cell('Options') };
-  q.text = { en: cell('Baseline Questions'), hi: cell(HINDI_COLUMNS[0]) };
+  q.text = { en: cell('Question'), hi: cell(HINDI_COLUMNS[0]) };
   q.required = cell('Mandatory').toLowerCase() !== 'no';
 
   const en = lines(cell('Options'));

@@ -1,7 +1,8 @@
 /*
  * Export a form as a CSV in the Google Sheet form layout that sessionCreator already reads
  * (etl-data-flow `GsheetInterface.CSVFormQuestion` + `attach_display_conditions`): one row per
- * question, `Theme` = section, `Options` one per line, matrix-rating as RATING_SCALE: / SUBJECTS:
+ * question, `Theme` = section, `Question` (the loader's accepted name for its `Baseline Questions`
+ * column), `Options` one per line, matrix-rating as RATING_SCALE: / SUBJECTS:
  * blocks, follow-ups via `Key` / `Show if Question` / `Show if Option`. A bilingual form adds
  * `Question (Hindi)` and `Options (Hindi)` columns (the sheet flow itself ignores them).
  * Not in the sheet: the form's title (used for the file name) and its header text.
@@ -21,7 +22,7 @@ export function sheetColumns(hindi: boolean): string[] {
   return [
     'Theme',
     'Key',
-    'Baseline Questions',
+    'Question',
     ...(hindi ? [HINDI_COLUMNS[0]] : []),
     'Question Type',
     'Options',
