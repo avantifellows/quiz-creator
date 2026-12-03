@@ -38,6 +38,23 @@ describe('formFromCsv — round trip with Download CSV', () => {
     expect(formProblems(imported(formToCsv(templateForm()), 'x.csv'))).toEqual([]);
   });
 
+  it('keeps sections apart when their names clash ("Intro", "Intro", "Intro (2)")', () => {
+    const sections = ['Intro', 'Intro', 'Intro (2)'].map((title, i) => {
+      const section = newSection(title);
+      const q = newQuestion('subjective');
+      q.text = { en: `q${i + 1}`, hi: '' };
+      section.questions = [q];
+      return section;
+    });
+    const form: FormState = { name: 'x', header: '', langs: { en: true, hi: false }, sections };
+    const state = imported(formToCsv(form));
+    expect(state.sections.map((s) => [s.title, s.questions.map((q) => q.text.en)])).toEqual([
+      ['Intro', ['q1']],
+      ['Intro (2)', ['q2']],
+      ['Intro (2) (2)', ['q3']],
+    ]);
+  });
+
   it('keeps an English-only form English-only', () => {
     const form = { ...seedExample(), langs: { en: true as const, hi: false } };
     const state = imported(formToCsv(form));

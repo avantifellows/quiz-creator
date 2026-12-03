@@ -173,6 +173,28 @@ describe('formToSheetRows', () => {
     expect(rows.slice(1).map((row) => row[0])).toEqual(['Habits', 'Section 2', 'Habits (2)']);
   });
 
+  it('never renames a section to a name another section already has', () => {
+    // Review on #119: "Intro", "Intro", "Intro (2)" exported as Intro, Intro (2), Intro (2).
+    const sections = ['Intro', 'Intro', 'Intro (2)', 'Section 4', ''].map((title) => {
+      const section = newSection(title);
+      section.questions = [newQuestion('subjective')];
+      return section;
+    });
+    const rows = formToSheetRows({
+      name: 'x',
+      header: '',
+      langs: { en: true, hi: false },
+      sections,
+    });
+    expect(rows.slice(1).map((row) => row[0])).toEqual([
+      'Intro',
+      'Intro (2)',
+      'Intro (2) (2)',
+      'Section 4',
+      'Section 5',
+    ]);
+  });
+
   it('writes a condition that is switched on but not set up yet as no condition', () => {
     const q = newQuestion('subjective');
     q.cond = { on: true, src: null, opts: [] };

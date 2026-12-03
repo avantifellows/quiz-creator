@@ -40,6 +40,17 @@ const splitScale = (value: string): string[] =>
     .map((part) => part.trim())
     .filter(Boolean);
 
+/**
+ * `name`, or "name (2)", "name (3)"… — the first one not in `used` (which it is then added
+ * to). Checking the whole set means a renamed "Intro (2)" can't clash with a real "Intro (2)".
+ */
+function uniqueName(name: string, used: Set<string>): string {
+  let candidate = name;
+  for (let n = 2; used.has(candidate); n++) candidate = `${name} (${n})`;
+  used.add(candidate);
+  return candidate;
+}
+
 /** The Options cell of a question, in one language. */
 function optionsCell(q: Question, lang: Lang): string {
   switch (q.type) {
@@ -76,13 +87,10 @@ export function formToSheetRows(state: FormState): string[][] {
   const header = sheetColumns(hindi);
 
   // The sheet groups questions by Theme, so every section needs its own non-empty name.
-  const used = new Map<string, number>();
-  const themes = state.sections.map((section, index) => {
-    const base = section.title.trim() || `Section ${index + 1}`;
-    const count = (used.get(base) ?? 0) + 1;
-    used.set(base, count);
-    return count === 1 ? base : `${base} (${count})`;
-  });
+  const usedThemes = new Set<string>();
+  const themes = state.sections.map((section, index) =>
+    uniqueName(section.title.trim() || `Section ${index + 1}`, usedThemes)
+  );
 
   const rows = state.sections.flatMap((section, sIndex) =>
     section.questions.map((q) => {
