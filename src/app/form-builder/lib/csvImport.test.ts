@@ -4,7 +4,7 @@
 // CSV (the Download CSV format) -> an unsaved form (decision D30).
 import { formToCsv, formToSheetRows } from './csv';
 import { formFromCsv, templateForm } from './csvImport';
-import { formProblems, seedExample } from './model';
+import { formProblems, newOption, newQuestion, newSection, seedExample } from './model';
 import { reducer } from './reducer';
 import { FormState, Question } from './types';
 
@@ -143,6 +143,83 @@ describe('formFromCsv — rows', () => {
     expect(problemsOf(reducer(state, { type: 'keep-imported-type', qid: q.id }), q)).toEqual([]);
     state = reducer(state, { type: 'set-qtype', qid: q.id, value: 'single-choice' });
     expect(problemsOf(state, q)).not.toContainEqual(expect.stringMatching(/^Imported/));
+  });
+});
+
+describe('formFromCsv — an option without Hindi keeps every option on its own line', () => {
+  // Review on #119: a blank line in the Hindi cell was dropped, moving the next Hindi up.
+  function bilingualForm(): FormState {
+    const choice = newQuestion('single-choice');
+    choice.text = { en: 'Did you share it?', hi: 'क्या आपने साझा किया?' };
+    choice.options = [
+      newOption('Yes', 'हाँ'),
+      newOption('No', ''),
+      newOption('Shared with family', 'परिवार के साथ'),
+    ];
+    const multi = newQuestion('multi-choice');
+    multi.text = { en: 'Subjects?', hi: 'विषय?' };
+    multi.options = [newOption('Physics', ''), newOption('Maths', 'गणित')];
+    const other = newQuestion('single-choice-other');
+    other.text = { en: 'Where?', hi: 'कहाँ?' };
+    other.options = [
+      newOption('Home', 'घर'),
+      newOption('School', ''),
+      newOption('Library', 'पुस्तकालय'),
+      newOption('Other', 'अन्य'),
+    ];
+    const matrix = newQuestion('matrix-rating');
+    matrix.text = { en: 'Rate', hi: 'रेटिंग' };
+    matrix.scale = { en: 'Hard, Easy', hi: 'कठिन, आसान' };
+    matrix.rows = [
+      newOption('Physics', 'भौतिकी'),
+      newOption('Chemistry', ''),
+      newOption('Maths', 'गणित'),
+    ];
+    const section = newSection('A');
+    section.questions = [choice, multi, other, matrix];
+    return { name: 'Hindi gaps', header: '', langs: { en: true, hi: true }, sections: [section] };
+  }
+
+  it('keeps each Hindi text with its own option and matrix row', () => {
+    const state = imported(formToCsv(bilingualForm()));
+    const [choice, multi, other, matrix] = questions(state);
+    expect(choice.options.map((o) => o.text)).toEqual([
+      { en: 'Yes', hi: 'हाँ' },
+      { en: 'No', hi: '' },
+      { en: 'Shared with family', hi: 'परिवार के साथ' },
+    ]);
+    expect(multi.options.map((o) => o.text)).toEqual([
+      { en: 'Physics', hi: '' },
+      { en: 'Maths', hi: 'गणित' },
+    ]);
+    expect(other.options.map((o) => o.text)).toEqual([
+      { en: 'Home', hi: 'घर' },
+      { en: 'School', hi: '' },
+      { en: 'Library', hi: 'पुस्तकालय' },
+      { en: 'Other', hi: 'अन्य' },
+    ]);
+    expect(matrix.rows.map((r) => r.text)).toEqual([
+      { en: 'Physics', hi: 'भौतिकी' },
+      { en: 'Chemistry', hi: '' },
+      { en: 'Maths', hi: 'गणित' },
+    ]);
+    expect(matrix.scale).toEqual({ en: 'Hard, Easy', hi: 'कठिन, आसान' });
+    expect(formToSheetRows(state)).toEqual(formToSheetRows(bilingualForm()));
+  });
+
+  it('drops a line that is blank in both languages (a stray empty line, not an option)', () => {
+    const state = imported(
+      `${HEADER},Question (Hindi),Options (Hindi)\n` +
+        'A,1,q,single-choice,"Yes\n\nNo\n",,,,क,"हाँ\n\nनहीं\n"\n' +
+        'A,2,r,matrix-rating,"RATING_SCALE:\nLow\n\nHigh\n\nSUBJECTS:\nMaths\n\nPhysics\n",,,,ख,\n'
+    );
+    const [q, r] = questions(state);
+    expect(q.options.map((o) => o.text)).toEqual([
+      { en: 'Yes', hi: 'हाँ' },
+      { en: 'No', hi: 'नहीं' },
+    ]);
+    expect(r.scale.en).toBe('Low, High');
+    expect(r.rows.map((o) => o.text.en)).toEqual(['Maths', 'Physics']);
   });
 });
 

@@ -62,19 +62,22 @@ export const COLUMN_GUIDE: { column: string; help: string }[] = [
 
 export type CsvImportResult = { ok: true; state: FormState } | { ok: false; errors: string[] };
 
-const lines = (cell: string): string[] =>
-  cell
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+/**
+ * A cell's lines, trimmed, blank lines KEPT: line N is option N in both languages, so an
+ * option without Hindi (an empty line in the Hindi cell) doesn't shift the ones after it.
+ */
+const lines = (cell: string): string[] => cell.split(/\r?\n/).map((line) => line.trim());
 
-/** Pair English and Hindi lines by position (a missing side stays empty, so Save shows it). */
+/**
+ * Pair English and Hindi lines by position (a missing side stays empty, so Save shows it).
+ * A line blank in both languages is a stray empty line, not an option, and is dropped.
+ */
 const pairLines = (en: string[], hi: string[]): Option[] =>
-  Array.from({ length: Math.max(en.length, hi.length) }, (_, i) =>
-    newOption(en[i] ?? '', hi[i] ?? '')
-  );
+  Array.from({ length: Math.max(en.length, hi.length) }, (_, i) => [en[i] ?? '', hi[i] ?? ''])
+    .filter(([enText, hiText]) => enText || hiText)
+    .map(([enText, hiText]) => newOption(enText, hiText));
 
-/** A matrix-rating Options cell: RATING_SCALE: labels, then SUBJECTS: rows. */
+/** A matrix-rating Options cell: RATING_SCALE: labels, then SUBJECTS: rows (blank rows kept). */
 function matrixCell(cell: string): { scale: string[]; rows: string[] } {
   const scale: string[] = [];
   const rows: string[] = [];
@@ -83,13 +86,19 @@ function matrixCell(cell: string): { scale: string[]; rows: string[] } {
     const heading = line.replace(/:$/, '').trim().toUpperCase();
     if (heading === 'RATING_SCALE') block = scale;
     else if (heading === 'SUBJECTS') block = rows;
-    else block?.push(line);
+    else if (block === rows || line) block?.push(line);
   }
   return { scale, rows };
 }
 
-/** The question a row describes (condition still to be resolved). */
-function rowQuestion(cell: (column: string) => string): Question {
+/**
+ * The question a row describes (condition still to be resolved). `cell` is trimmed; `rawCell`
+ * isn't, for the Options cells, whose leading empty line is an option without that language.
+ */
+function rowQuestion(
+  cell: (column: string) => string,
+  rawCell: (column: string) => string
+): Question {
   const rawType = cell('Question Type');
   const known = QUESTION_TYPES.find((t) => t === rawType.toLowerCase());
   const q = newQuestion(known ?? 'subjective');
@@ -97,20 +106,19 @@ function rowQuestion(cell: (column: string) => string): Question {
   q.text = { en: cell('Question'), hi: cell(HINDI_COLUMNS[0]) };
   q.required = cell('Mandatory').toLowerCase() !== 'no';
 
-  const en = lines(cell('Options'));
-  const hi = lines(cell(HINDI_COLUMNS[1]));
+  const en = lines(rawCell('Options'));
+  const hi = lines(rawCell(HINDI_COLUMNS[1]));
   if (q.type === 'single-choice' || q.type === 'multi-choice') {
     q.options = pairLines(en, hi);
   } else if (q.type === 'single-choice-other') {
     // The sheet lists the real options; "Other" is always the last one (added if not written).
-    if (en.length && en[en.length - 1].toLowerCase() === OTHER_OPTION_TEXT.en.toLowerCase()) {
-      hi.splice(en.length - 1);
-      en.pop();
-    }
-    q.options = [...pairLines(en, hi), newOption(OTHER_OPTION_TEXT.en, OTHER_OPTION_TEXT.hi)];
+    const options = pairLines(en, hi);
+    const last = options[options.length - 1];
+    if (last && last.text.en.toLowerCase() === OTHER_OPTION_TEXT.en.toLowerCase()) options.pop();
+    q.options = [...options, newOption(OTHER_OPTION_TEXT.en, OTHER_OPTION_TEXT.hi)];
   } else if (q.type === 'matrix-rating') {
-    const enMatrix = matrixCell(cell('Options'));
-    const hiMatrix = matrixCell(cell(HINDI_COLUMNS[1]));
+    const enMatrix = matrixCell(rawCell('Options'));
+    const hiMatrix = matrixCell(rawCell(HINDI_COLUMNS[1]));
     q.scale = { en: enMatrix.scale.join(', '), hi: hiMatrix.scale.join(', ') };
     q.rows = pairLines(enMatrix.rows, hiMatrix.rows);
   }
@@ -193,14 +201,15 @@ export function formFromCsv(text: string, fileName: string): CsvImportResult {
   const conditions: { q: Question; key: string; options: string }[] = [];
   let hindiUsed = false;
   for (const row of rows) {
-    const cell = (column: string) => {
+    const rawCell = (column: string) => {
       const i = index.get(column);
-      return i == null ? '' : (row[i] ?? '').trim();
+      return i == null ? '' : (row[i] ?? '');
     };
+    const cell = (column: string) => rawCell(column).trim();
     const theme = cell('Theme');
     if (sections.length === 0 || sections[sections.length - 1].title !== theme)
       sections.push(newSection(theme));
-    const q = rowQuestion(cell);
+    const q = rowQuestion(cell, rawCell);
     sections[sections.length - 1].questions.push(q);
     if (cell(HINDI_COLUMNS[0]) || cell(HINDI_COLUMNS[1])) hindiUsed = true;
     const key = cell('Key');
