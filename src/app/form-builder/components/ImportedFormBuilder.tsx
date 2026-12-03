@@ -9,7 +9,7 @@ import { FormBuilder } from './FormBuilder';
 /**
  * /forms/create?import=1: the builder filled in with the form the Forms list's import dialog
  * parsed from a CSV (decision D30), unsaved until Save. The dialog leaves it in sessionStorage
- * (kept, so a page refresh shows it again).
+ * (kept, so a page refresh shows it again; FormBuilder clears it once the form is saved).
  */
 export function ImportedFormBuilder() {
   const [form, setForm] = useState<FormState | null | undefined>(undefined);
@@ -27,9 +27,9 @@ export function ImportedFormBuilder() {
   if (form === null)
     return (
       <p className='text-sm text-muted-foreground'>
-        There is no imported form to show.{' '}
+        Nothing to show here: this import was already saved, or it was opened in another tab.{' '}
         <Link href='/forms' className='underline'>
-          Import the CSV again from the Forms list.
+          Go to the Forms list.
         </Link>
       </p>
     );

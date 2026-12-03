@@ -38,6 +38,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { createForm, saveForm } from '@/services/forms';
 import { downloadFormCsv } from '../lib/csv';
+import { IMPORT_STORAGE_KEY } from '../lib/csvImport';
 import { toDefinition } from '../lib/definition';
 import { FormProblem, formProblems, newForm } from '../lib/model';
 import { reducer } from '../lib/reducer';
@@ -159,6 +160,15 @@ export function FormBuilder({
           toast.error('Could not save the form', { description: result.error });
         }
         return;
+      }
+      if (imported && !formId) {
+        // The import is a saved form now: Back to /forms/create?import=1 mustn't offer it again
+        // as a new form (a second Save would store a second copy).
+        try {
+          sessionStorage.removeItem(IMPORT_STORAGE_KEY);
+        } catch {
+          // storage blocked: nothing was kept there to clear
+        }
       }
       if (asDraft) {
         toast.success('Saved as draft', {
