@@ -445,6 +445,18 @@ export function formProblems(state: FormState): FormProblem[] {
       const issue = (message: string) => add(q.id, section.id, where, message);
 
       if (!q.text.en.trim()) issue('The question text is missing.');
+      if (q.importType) {
+        const options = q.importType.options
+          .split('\n')
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join(' / ');
+        issue(
+          `Imported as subjective: the CSV's Question Type ${
+            q.importType.type ? `"${q.importType.type}" isn't supported` : 'was empty'
+          }. Pick a type, or keep it as subjective.${options ? ` Its Options were: ${options}` : ''}`
+        );
+      }
       if (CHOICE_TYPES.includes(q.type)) {
         if (q.options.length < 2) issue('Add at least two options.');
         if (q.options.some((o) => !o.text.en.trim())) issue('An option has no text.');
@@ -454,7 +466,9 @@ export function formProblems(state: FormState): FormProblem[] {
           issue('Every rating row needs text.');
         if (!q.scale.en.split(',').some((s) => s.trim())) issue('The rating scale is empty.');
       }
-      if (q.cond.on) {
+      if (q.cond.on && q.importCond) {
+        issue(q.importCond); // why the CSV's condition couldn't be followed (D30)
+      } else if (q.cond.on) {
         const src = questionById(state, q.cond.src);
         if (!src) {
           issue('Choose which question this follow-up depends on.');

@@ -3,7 +3,17 @@
 import { useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Copy, Eye, Lock, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  Eye,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,7 +42,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { deleteForm, getFormSessions } from '@/services/forms';
+import { deleteForm, getForm, getFormSessions } from '@/services/forms';
+import { downloadFormCsv } from '@/app/form-builder/lib/csv';
+import { fromDefinition } from '@/app/form-builder/lib/definition';
+import { ImportCsvDialog } from './ImportCsvDialog';
 import type { FormSession, FormSummary } from '@/app/form-builder/lib/definition';
 
 const LANG_LABEL: Record<string, string> = { en: 'EN', hi: 'HI' };
@@ -46,6 +59,16 @@ const formatDate = (iso: string | null) =>
       })
     : '—';
 
+async function downloadCsv(id: string) {
+  try {
+    const form = await getForm(id);
+    if (!form) throw new Error('not found');
+    downloadFormCsv(fromDefinition(form));
+  } catch {
+    toast.error('Could not download the form');
+  }
+}
+
 async function copyFormId(id: string) {
   try {
     await navigator.clipboard.writeText(id);
@@ -58,7 +81,7 @@ async function copyFormId(id: string) {
 /**
  * Forms list (decision D14): newest updated first, title search (all forms, server-side),
  * details on row click (with Copy form ID), and the row actions Preview / Edit (View when
- * locked) / Duplicate / Delete. Search and page live in the URL, so the server page refetches.
+ * locked) / Duplicate / Download CSV / Delete. Search and page live in the URL, so the server page refetches.
  */
 export function FormsList({
   forms,
@@ -104,11 +127,14 @@ export function FormsList({
             Build a form once, then pick it when you create a form session.
           </p>
         </div>
-        <Button asChild>
-          <Link href='/forms/create'>
-            <Plus className='mr-1 h-4 w-4' /> Create form
-          </Link>
-        </Button>
+        <div className='flex items-center gap-2'>
+          <ImportCsvDialog />
+          <Button asChild>
+            <Link href='/forms/create'>
+              <Plus className='mr-1 h-4 w-4' /> Create form
+            </Link>
+          </Button>
+        </div>
       </div>
 
       <div className='relative mb-4 max-w-sm'>
@@ -248,6 +274,9 @@ function RowActions({
         <DropdownMenuItem onSelect={() => onOpen(`/forms/create?from=${form._id}`)}>
           <Copy className='mr-2 h-4 w-4' /> Duplicate
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => downloadCsv(form._id)}>
+          <Download className='mr-2 h-4 w-4' /> Download CSV
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           disabled={locked}
@@ -276,9 +305,15 @@ function FormDetails({ form, onClose }: { form: FormSummary | null; onClose: () 
     setSessions(undefined);
     if (!form) return;
     let cancelled = false;
-    getFormSessions(form._id).then((rows) => {
-      if (!cancelled) setSessions(rows);
-    });
+    // getFormSessions returns null on a quiz-backend error, but the server action call itself
+    // can still fail (network, server timeout) — show "Could not load" instead of "Loading…".
+    getFormSessions(form._id)
+      .then((rows) => {
+        if (!cancelled) setSessions(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSessions(null);
+      });
     return () => {
       cancelled = true;
     };

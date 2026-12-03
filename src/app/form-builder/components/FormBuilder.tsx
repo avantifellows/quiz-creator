@@ -17,6 +17,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Copy,
+  Download,
   Eye,
   FileClock,
   Lock,
@@ -36,6 +37,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { createForm, saveForm } from '@/services/forms';
+import { downloadFormCsv } from '../lib/csv';
+import { IMPORT_STORAGE_KEY } from '../lib/csvImport';
 import { toDefinition } from '../lib/definition';
 import { FormProblem, formProblems, newForm } from '../lib/model';
 import { reducer } from '../lib/reducer';
@@ -45,7 +48,7 @@ import { Preview } from './Preview';
 import { SectionCard } from './SectionCard';
 
 /**
- * `create`: a new form (empty, or a Duplicate's copy in `initial`). `edit`: a saved form no
+ * `create`: a new form (empty, a Duplicate's copy or a CSV import in `initial`). `edit`: a saved form no
  * session has used. `locked`: a form already used in a session (decision D13) — shown as the
  * student sees it, with Duplicate as the way to change it. Forms are stored by quiz-backend
  * (services/forms.ts); a draft may be saved incomplete, it is just not offered for sessions.
@@ -55,11 +58,14 @@ export function FormBuilder({
   formId,
   initial,
   startInPreview = false,
+  imported = false,
 }: {
   mode: 'create' | 'edit' | 'locked';
   formId?: string;
   initial?: FormState;
   startInPreview?: boolean;
+  /** `initial` came from a CSV import (decision D30): show what needs fixing straight away. */
+  imported?: boolean;
 }) {
   const router = useRouter();
   const [saving, startSaving] = useTransition();
@@ -73,8 +79,8 @@ export function FormBuilder({
   // What is still missing. Highlighted on the cards once a "Save" found problems, and kept
   // up to date as the author fixes them (each fixed problem disappears).
   const problems = useMemo(() => formProblems(state), [state]);
-  const [showProblems, setShowProblems] = useState(false);
-  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [showProblems, setShowProblems] = useState(imported);
+  const [problemsOpen, setProblemsOpen] = useState(() => imported && problems.length > 0);
   const nameRef = useRef<HTMLInputElement>(null);
   const shownProblems = showProblems ? problems : [];
 
@@ -155,6 +161,15 @@ export function FormBuilder({
         }
         return;
       }
+      if (imported && !formId) {
+        // The import is a saved form now: Back to /forms/create?import=1 mustn't offer it again
+        // as a new form (a second Save would store a second copy).
+        try {
+          sessionStorage.removeItem(IMPORT_STORAGE_KEY);
+        } catch {
+          // storage blocked: nothing was kept there to clear
+        }
+      }
       if (asDraft) {
         toast.success('Saved as draft', {
           description: problems.length
@@ -201,6 +216,14 @@ export function FormBuilder({
           </p>
         </div>
         <div className='flex items-center gap-2'>
+          <Button
+            type='button'
+            variant='outline'
+            onClick={() => downloadFormCsv(state)}
+            title='Download the form as a CSV in the Google Sheet form layout (as shown here, unsaved edits included)'
+          >
+            <Download className='mr-1 h-4 w-4' /> Download CSV
+          </Button>
           {mode === 'locked' ? (
             <Button asChild>
               <Link href={`/forms/create?from=${formId}`}>
@@ -346,7 +369,9 @@ export function FormBuilder({
           onClick={markInside}
         >
           <DialogHeader>
-            <DialogTitle>Some things are missing</DialogTitle>
+            <DialogTitle>
+              {imported ? 'Imported — some things need fixing' : 'Some things are missing'}
+            </DialogTitle>
             <DialogDescription>
               Fix these to save the form, or use Save as draft to keep working on it later. Click
               one to go to it.

@@ -59,6 +59,12 @@ export interface Question {
   cond: Condition;
   /** Must be answered before submit. A conditional question is only required while shown. */
   required: boolean;
+  /** Builder-only notes from a CSV import (decision D30), never stored. `importType`: the row's
+   *  Question Type isn't a builder type, so it was imported as subjective (its Options cell is
+   *  kept to show the author); cleared when the type is changed or kept. `importCond`: why the
+   *  row's Show if Question / Show if Option couldn't be followed; cleared on any condition edit. */
+  importType?: { type: string; options: string };
+  importCond?: string;
 }
 
 export interface Section {

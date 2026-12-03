@@ -1,0 +1,325 @@
+/**
+ * @jest-environment node
+ */
+// CSV (the Download CSV format) -> an unsaved form (decision D30).
+import { formToCsv, formToSheetRows } from './csv';
+import { formFromCsv, templateForm } from './csvImport';
+import { formProblems, newOption, newQuestion, newSection, seedExample } from './model';
+import { reducer } from './reducer';
+import { FormState, Question } from './types';
+
+const HEADER = 'Theme,Key,Question,Question Type,Options,Mandatory,Show if Question,Show if Option';
+
+function imported(csv: string, fileName = 'Test form.csv'): FormState {
+  const result = formFromCsv(csv, fileName);
+  if (!result.ok) throw new Error(result.errors.join(' | '));
+  return result.state;
+}
+
+const questions = (state: FormState): Question[] => state.sections.flatMap((s) => s.questions);
+const problemsOf = (state: FormState, q: Question) =>
+  formProblems(state)
+    .filter((p) => p.qid === q.id)
+    .map((p) => p.message);
+
+describe('formFromCsv — round trip with Download CSV', () => {
+  it.each([
+    ['the example form (bilingual, follow-ups, matrix)', seedExample()],
+    ['the template', templateForm()],
+  ])('imports %s back as the same sheet', (_, form) => {
+    const state = imported(formToCsv(form), `${form.name}.csv`);
+    expect(formToSheetRows(state)).toEqual(formToSheetRows(form));
+    expect(state.name).toBe(form.name);
+    expect(state.header).toBe('');
+    expect(state.langs.hi).toBe(true);
+  });
+
+  it('gives a complete form no problems (the template is ready to save)', () => {
+    expect(formProblems(imported(formToCsv(templateForm()), 'x.csv'))).toEqual([]);
+  });
+
+  it('keeps sections apart when their names clash ("Intro", "Intro", "Intro (2)")', () => {
+    const sections = ['Intro', 'Intro', 'Intro (2)'].map((title, i) => {
+      const section = newSection(title);
+      const q = newQuestion('subjective');
+      q.text = { en: `q${i + 1}`, hi: '' };
+      section.questions = [q];
+      return section;
+    });
+    const form: FormState = { name: 'x', header: '', langs: { en: true, hi: false }, sections };
+    const state = imported(formToCsv(form));
+    expect(state.sections.map((s) => [s.title, s.questions.map((q) => q.text.en)])).toEqual([
+      ['Intro', ['q1']],
+      ['Intro (2)', ['q2']],
+      ['Intro (2) (2)', ['q3']],
+    ]);
+  });
+
+  it('keeps an English-only form English-only', () => {
+    const form = { ...seedExample(), langs: { en: true as const, hi: false } };
+    const state = imported(formToCsv(form));
+    expect(state.langs.hi).toBe(false);
+    expect(formToSheetRows(state)).toEqual(formToSheetRows(form));
+  });
+});
+
+describe('formFromCsv — column names', () => {
+  it('refuses missing, extra and repeated columns, naming them', () => {
+    const result = formFromCsv('Theme,Baseline Questions,Options,Options,Notes\nA,q,,,', 'x.csv');
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.errors).toEqual([
+      'Missing column(s): "Key", "Question", "Question Type", "Mandatory", "Show if Question", "Show if Option".',
+      'Column(s) not in the format: "Baseline Questions", "Notes".',
+      'Column(s) given twice: "Options".',
+    ]);
+  });
+
+  it('wants both Hindi columns or neither', () => {
+    const result = formFromCsv(`${HEADER},Question (Hindi)\nA,1,q,subjective,,Yes,,,क`, 'x.csv');
+    expect(result.ok).toBe(false);
+    if (!result.ok)
+      expect(result.errors[0]).toBe(
+        '"Question (Hindi)" needs "Options (Hindi)" too (the Hindi columns come as a pair).'
+      );
+  });
+
+  it('accepts the columns in any order, with spaces, and ignores an empty trailing column', () => {
+    const state = imported(
+      ' Question Type ,Theme,Question,Key,Options,Mandatory,Show if Question,Show if Option,\n' +
+        'subjective,A,Why?,1,,No,,,\n'
+    );
+    expect(questions(state)).toHaveLength(1);
+    expect(questions(state)[0]).toMatchObject({
+      type: 'subjective',
+      text: { en: 'Why?' },
+      required: false,
+    });
+  });
+
+  it('refuses a file with no rows, an empty file and an unclosed quote', () => {
+    expect(formFromCsv(HEADER, 'x.csv')).toEqual({
+      ok: false,
+      errors: ['The file has the column names but no questions.'],
+    });
+    expect(formFromCsv('', 'x.csv')).toEqual({ ok: false, errors: ['The file is empty.'] });
+    expect(formFromCsv(`${HEADER}\nA,1,"q,subjective,,,,`, 'x.csv').ok).toBe(false);
+  });
+});
+
+describe('formFromCsv — rows', () => {
+  it('starts a new section whenever Theme changes, keeping the row order', () => {
+    const state = imported(
+      `${HEADER}\nA,1,q1,subjective,,,,\nB,2,q2,subjective,,,,\nA,3,q3,subjective,,,,\n`
+    );
+    expect(state.sections.map((s) => [s.title, s.questions.map((q) => q.text.en)])).toEqual([
+      ['A', ['q1']],
+      ['B', ['q2']],
+      ['A', ['q3']],
+    ]);
+  });
+
+  it('adds "Other" to single-choice-other (once) and reads Mandatory', () => {
+    const state = imported(
+      `${HEADER}\nA,1,q1,single-choice-other,"Home\nSchool",,,\nA,2,q2,single-choice-other,"Home\nother",no,,\n`
+    );
+    const [q1, q2] = questions(state);
+    expect(q1.options.map((o) => o.text)).toEqual([
+      { en: 'Home', hi: '' },
+      { en: 'School', hi: '' },
+      { en: 'Other', hi: 'अन्य' },
+    ]);
+    expect(q2.options.map((o) => o.text.en)).toEqual(['Home', 'Other']);
+    expect([q1.required, q2.required]).toEqual([true, false]);
+  });
+
+  it('imports data problems as written, for the Save checks to show', () => {
+    const state = imported(
+      `${HEADER}\nA,1,,single-choice,Only one,,,\nA,2,Rate,matrix-rating,,,,\n`
+    );
+    const [q1, q2] = questions(state);
+    expect(problemsOf(state, q1)).toEqual([
+      'The question text is missing.',
+      'Add at least two options.',
+    ]);
+    expect(problemsOf(state, q2)).toEqual([
+      'Every rating row needs text.',
+      'The rating scale is empty.',
+    ]);
+  });
+
+  it('imports an unsupported type as subjective, flagged until the type is changed or kept', () => {
+    let state = imported(
+      `${HEADER}\nA,1,Marks per subject,matrix-numerical,"SUBJECTS:\nMaths\nPhysics",,,\n`
+    );
+    const [q] = questions(state);
+    expect(q.type).toBe('subjective');
+    expect(problemsOf(state, q)).toEqual([
+      'Imported as subjective: the CSV\'s Question Type "matrix-numerical" isn\'t supported. Pick a type, or keep it as subjective. Its Options were: SUBJECTS: / Maths / Physics',
+    ]);
+    expect(problemsOf(reducer(state, { type: 'keep-imported-type', qid: q.id }), q)).toEqual([]);
+    state = reducer(state, { type: 'set-qtype', qid: q.id, value: 'single-choice' });
+    expect(problemsOf(state, q)).not.toContainEqual(expect.stringMatching(/^Imported/));
+  });
+});
+
+describe('formFromCsv — an option without Hindi keeps every option on its own line', () => {
+  // Review on #119: a blank line in the Hindi cell was dropped, moving the next Hindi up.
+  function bilingualForm(): FormState {
+    const choice = newQuestion('single-choice');
+    choice.text = { en: 'Did you share it?', hi: 'क्या आपने साझा किया?' };
+    choice.options = [
+      newOption('Yes', 'हाँ'),
+      newOption('No', ''),
+      newOption('Shared with family', 'परिवार के साथ'),
+    ];
+    const multi = newQuestion('multi-choice');
+    multi.text = { en: 'Subjects?', hi: 'विषय?' };
+    multi.options = [newOption('Physics', ''), newOption('Maths', 'गणित')];
+    const other = newQuestion('single-choice-other');
+    other.text = { en: 'Where?', hi: 'कहाँ?' };
+    other.options = [
+      newOption('Home', 'घर'),
+      newOption('School', ''),
+      newOption('Library', 'पुस्तकालय'),
+      newOption('Other', 'अन्य'),
+    ];
+    const matrix = newQuestion('matrix-rating');
+    matrix.text = { en: 'Rate', hi: 'रेटिंग' };
+    matrix.scale = { en: 'Hard, Easy', hi: 'कठिन, आसान' };
+    matrix.rows = [
+      newOption('Physics', 'भौतिकी'),
+      newOption('Chemistry', ''),
+      newOption('Maths', 'गणित'),
+    ];
+    const section = newSection('A');
+    section.questions = [choice, multi, other, matrix];
+    return { name: 'Hindi gaps', header: '', langs: { en: true, hi: true }, sections: [section] };
+  }
+
+  it('keeps each Hindi text with its own option and matrix row', () => {
+    const state = imported(formToCsv(bilingualForm()));
+    const [choice, multi, other, matrix] = questions(state);
+    expect(choice.options.map((o) => o.text)).toEqual([
+      { en: 'Yes', hi: 'हाँ' },
+      { en: 'No', hi: '' },
+      { en: 'Shared with family', hi: 'परिवार के साथ' },
+    ]);
+    expect(multi.options.map((o) => o.text)).toEqual([
+      { en: 'Physics', hi: '' },
+      { en: 'Maths', hi: 'गणित' },
+    ]);
+    expect(other.options.map((o) => o.text)).toEqual([
+      { en: 'Home', hi: 'घर' },
+      { en: 'School', hi: '' },
+      { en: 'Library', hi: 'पुस्तकालय' },
+      { en: 'Other', hi: 'अन्य' },
+    ]);
+    expect(matrix.rows.map((r) => r.text)).toEqual([
+      { en: 'Physics', hi: 'भौतिकी' },
+      { en: 'Chemistry', hi: '' },
+      { en: 'Maths', hi: 'गणित' },
+    ]);
+    expect(matrix.scale).toEqual({ en: 'Hard, Easy', hi: 'कठिन, आसान' });
+    expect(formToSheetRows(state)).toEqual(formToSheetRows(bilingualForm()));
+  });
+
+  it('drops a line that is blank in both languages (a stray empty line, not an option)', () => {
+    const state = imported(
+      `${HEADER},Question (Hindi),Options (Hindi)\n` +
+        'A,1,q,single-choice,"Yes\n\nNo\n",,,,क,"हाँ\n\nनहीं\n"\n' +
+        'A,2,r,matrix-rating,"RATING_SCALE:\nLow\n\nHigh\n\nSUBJECTS:\nMaths\n\nPhysics\n",,,,ख,\n'
+    );
+    const [q, r] = questions(state);
+    expect(q.options.map((o) => o.text)).toEqual([
+      { en: 'Yes', hi: 'हाँ' },
+      { en: 'No', hi: 'नहीं' },
+    ]);
+    expect(r.scale.en).toBe('Low, High');
+    expect(r.rows.map((o) => o.text.en)).toEqual(['Maths', 'Physics']);
+  });
+});
+
+describe('formFromCsv — follow-ups', () => {
+  const csv = (showIfQuestion: string, showIfOption: string, extraRows = '') =>
+    `${HEADER}\nA,1,Study?,single-choice,"Yes, daily\nNo",,,\n${extraRows}` +
+    `A,1a,How long?,subjective,,,${showIfQuestion},"${showIfOption}"\n`;
+
+  it('links a follow-up by Key and option text (whole cell first, then comma-separated)', () => {
+    const [trigger, followUp] = questions(imported(csv('1', 'Yes, daily')));
+    expect(followUp.cond).toEqual({ on: true, src: trigger.id, opts: [trigger.options[0].id] });
+    const [t2, f2] = questions(imported(csv('1', 'No, Yes, daily')));
+    // not one option -> "No", "Yes", "daily": No matches, the other two are noted
+    expect(f2.cond.opts).toEqual([t2.options[1].id]);
+    expect(f2.importCond).toMatch(/^Show if Option: "Yes", "daily" are not options of Q\.1/);
+  });
+
+  it('notes a Key that no row has, or that two rows have', () => {
+    let state = imported(csv('9', 'No'));
+    let followUp = questions(state)[1];
+    expect(followUp.cond).toEqual({ on: true, src: null, opts: [] });
+    expect(problemsOf(state, followUp)[0]).toMatch(/^Show if Question "9": no row has this Key\./);
+
+    state = imported(csv('1', 'No', 'A,1,Again?,subjective,,,,\n'));
+    followUp = questions(state)[2];
+    expect(problemsOf(state, followUp)[0]).toMatch(/more than one row has this Key/);
+  });
+
+  it('notes option texts that match no option, and clears the note on a condition edit', () => {
+    let state = imported(csv('1', 'Maybe'));
+    const [trigger, followUp] = questions(state);
+    expect(problemsOf(state, followUp)).toEqual([
+      'Show if Option: "Maybe" is not an option of Q.1 (or match more than one). Pick the option(s) that show this question.',
+    ]);
+    state = reducer(state, {
+      type: 'cond-opt',
+      qid: followUp.id,
+      oid: trigger.options[1].id,
+      checked: true,
+    });
+    expect(problemsOf(state, followUp)).toEqual([]);
+  });
+
+  it('leaves an empty Show if Option and a misplaced follow-up to the usual Save checks', () => {
+    let state = imported(csv('1', ''));
+    expect(problemsOf(state, questions(state)[1])).toEqual([
+      'Pick the option(s) of Q.1 that show this question.',
+    ]);
+    state = imported(csv('1', 'No', 'A,2,Other question,subjective,,,,\n'));
+    expect(problemsOf(state, questions(state)[2])[0]).toMatch(/must come right after Q\.1/);
+  });
+
+  it('downloads and imports a misplaced follow-up again without breaking other conditions', () => {
+    // Review on #119: the misplaced row's Key was "1", the same as the next question's.
+    const csv =
+      `${HEADER}\nSchool,a,Why not?,subjective,,Yes,c,No\n` +
+      'School,b,Do you study every day?,single-choice,"Yes\nNo",Yes,,\n' +
+      'School,b1,How many hours?,subjective,,Yes,b,Yes\n' +
+      'School,c,Do you like school?,single-choice,"Yes\nNo",Yes,,\n';
+    const first = imported(csv);
+    const again = imported(formToCsv(first));
+    const messages = (state: FormState) => formProblems(state).map((p) => p.message);
+    expect(messages(first)).toEqual([
+      'Its "Show only if" question must be an earlier choice question.',
+    ]);
+    expect(messages(again)).toEqual(messages(first));
+    const [why, , hours, school] = questions(again);
+    expect(why.cond.src).toBe(school.id);
+    expect(hours.cond.opts).toHaveLength(1);
+    expect(hours.importCond).toBeUndefined();
+  });
+
+  it('names the trigger by its label, not by its CSV Key', () => {
+    const state = imported(
+      `${HEADER}\nA,study,Study?,single-choice,"Yes\nNo",,,\nA,hours,How long?,subjective,,,study,Maybe\n`
+    );
+    expect(problemsOf(state, questions(state)[1])[0]).toMatch(/is not an option of Q\.1 /);
+  });
+
+  it('notes a Show if Option without a Show if Question', () => {
+    const state = imported(csv('', 'No'));
+    expect(problemsOf(state, questions(state)[1])[0]).toMatch(
+      /^Show if Option is filled in but Show if Question is empty\./
+    );
+  });
+});
