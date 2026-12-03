@@ -97,6 +97,22 @@ describe('formFromCsv — column names', () => {
     });
   });
 
+  it('refuses a row with more cells than columns (an unquoted comma), naming the row', () => {
+    // Own review of #119: "Yes,Maybe" unquoted put "Maybe" in a 9th cell, dropped silently.
+    const result = formFromCsv(
+      `${HEADER}\nS,1,Do you study?,single-choice,"Yes\nNo\nMaybe",Yes,,\nS,1a,Why?,subjective,,Yes,1,Yes,Maybe\n`,
+      'x.csv'
+    );
+    expect(result).toEqual({
+      ok: false,
+      errors: [
+        'Row 3 has more cells than there are columns. A comma inside a cell needs the cell in quotes ("like, this").',
+      ],
+    });
+    // Empty extra cells (a trailing comma) are still fine.
+    expect(formFromCsv(`${HEADER}\nS,1,Why?,subjective,,Yes,,,,\n`, 'x.csv').ok).toBe(true);
+  });
+
   it('refuses a file with no rows, an empty file and an unclosed quote', () => {
     expect(formFromCsv(HEADER, 'x.csv')).toEqual({
       ok: false,
@@ -222,6 +238,22 @@ describe('formFromCsv — an option without Hindi keeps every option on its own 
     ]);
     expect(matrix.scale).toEqual({ en: 'Hard, Easy', hi: 'कठिन, आसान' });
     expect(formToSheetRows(state)).toEqual(formToSheetRows(bilingualForm()));
+  });
+
+  it('keeps a matrix row named "Subjects" as a row (only the first SUBJECTS: is a heading)', () => {
+    // Own review of #119: the row was taken for the heading, and the Hindi rows shifted.
+    const state = imported(
+      `${HEADER},Question (Hindi),Options (Hindi)\n` +
+        'S,1,Rate,matrix-rating,"RATING_SCALE:\nLow\nHigh\n\nSUBJECTS:\nPhysics\nSubjects\nMaths",Yes,,,र,' +
+        '"RATING_SCALE:\nकम\nज़्यादा\n\nSUBJECTS:\nभौतिकी\nविषय\nगणित"\n'
+    );
+    const [q] = questions(state);
+    expect(q.rows.map((r) => r.text)).toEqual([
+      { en: 'Physics', hi: 'भौतिकी' },
+      { en: 'Subjects', hi: 'विषय' },
+      { en: 'Maths', hi: 'गणित' },
+    ]);
+    expect(q.scale).toEqual({ en: 'Low, High', hi: 'कम, ज़्यादा' });
   });
 
   it('drops a line that is blank in both languages (a stray empty line, not an option)', () => {

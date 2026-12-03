@@ -69,7 +69,8 @@ export type CsvImportResult = { ok: true; state: FormState } | { ok: false; erro
 const lines = (cell: string): string[] => cell.split(/\r?\n/).map((line) => line.trim());
 
 /**
- * Pair English and Hindi lines by position (a missing side stays empty, so Save shows it).
+ * Pair English and Hindi lines by position. A missing English side stays empty, so Save shows
+ * it; a missing Hindi side stays empty too (Hindi is optional, so Save doesn't flag it).
  * A line blank in both languages is a stray empty line, not an option, and is dropped.
  */
 const pairLines = (en: string[], hi: string[]): Option[] =>
@@ -77,15 +78,19 @@ const pairLines = (en: string[], hi: string[]): Option[] =>
     .filter(([enText, hiText]) => enText || hiText)
     .map(([enText, hiText]) => newOption(enText, hiText));
 
-/** A matrix-rating Options cell: RATING_SCALE: labels, then SUBJECTS: rows (blank rows kept). */
+/**
+ * A matrix-rating Options cell: RATING_SCALE: labels, then SUBJECTS: rows (blank rows kept).
+ * Once SUBJECTS: has started, every line is a row, so a row named e.g. "Subjects" isn't taken
+ * for the heading (which would lose it and shift the Hindi rows after it).
+ */
 function matrixCell(cell: string): { scale: string[]; rows: string[] } {
   const scale: string[] = [];
   const rows: string[] = [];
   let block: string[] | null = null;
   for (const line of lines(cell)) {
     const heading = line.replace(/:$/, '').trim().toUpperCase();
-    if (heading === 'RATING_SCALE') block = scale;
-    else if (heading === 'SUBJECTS') block = rows;
+    if (block !== rows && heading === 'RATING_SCALE') block = scale;
+    else if (block !== rows && heading === 'SUBJECTS') block = rows;
     else if (block === rows || line) block?.push(line);
   }
   return { scale, rows };
@@ -189,6 +194,21 @@ export function formFromCsv(text: string, fileName: string): CsvImportResult {
         .join(', ')}.`
     );
   if (errors.length) return { ok: false, errors };
+
+  // A row with filled cells past the last column: an unquoted comma split a cell, and the
+  // cells after it moved right (the last ones would be dropped without a word).
+  const overflowing = rawRows
+    .map((row, i) => ({ row, number: i + 2 }))
+    .filter(({ row }) => row.slice(header.length).some((cell) => cell.trim()))
+    .map(({ number }) => number);
+  if (overflowing.length)
+    return {
+      ok: false,
+      errors: overflowing.map(
+        (n) =>
+          `Row ${n} has more cells than there are columns. A comma inside a cell needs the cell in quotes ("like, this").`
+      ),
+    };
 
   const index = new Map(header.map((h, i) => [h, i]));
   const rows = rawRows.filter((row) => row.some((cell) => cell.trim()));

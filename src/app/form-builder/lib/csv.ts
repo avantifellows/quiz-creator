@@ -81,23 +81,26 @@ function optionsCell(q: Question, lang: Lang): string {
 /**
  * The Key of each question: its label as the builder shows it (1, 1a, 2…). A follow-up placed
  * above its trigger (possible only through a CSV import; the builder shows it as a problem) is
- * labelled by its position, which can be another question's number, and the sheet needs every
- * Key once. So it gets the first free "label (n)" instead; its Show if Question still names
- * its trigger, so an import brings the same problem back and nothing else breaks.
+ * labelled by its position, which can be another question's number — and so can its own
+ * follow-ups (4 -> 4a). The sheet needs every Key once, so these get the first free
+ * "label (n)" instead, after the correctly placed questions have kept theirs. Show if Question
+ * still names the real trigger, so an import brings the same problem back and nothing else
+ * breaks.
  */
 function sheetKeys(state: FormState): Record<string, string> {
   const labels = questionLabels(state);
   const order = state.sections.flatMap((s) => s.questions);
   const position = new Map(order.map((q, i) => [q.id, i]));
-  const misplaced = (q: Question, i: number) => {
-    const src = q.cond.on && q.cond.src ? position.get(q.cond.src) : undefined;
-    return src != null && src >= i;
-  };
-  const used = new Set(order.filter((q, i) => !misplaced(q, i)).map((q) => labels[q.id]));
-  const keys: Record<string, string> = {};
+  // Misplaced, or a follow-up of a misplaced question (its trigger is earlier, so already set).
+  const offPlace = new Set<string>();
   order.forEach((q, i) => {
-    keys[q.id] = misplaced(q, i) ? uniqueName(labels[q.id], used) : labels[q.id];
+    const src = q.cond.on && q.cond.src ? position.get(q.cond.src) : undefined;
+    if (src != null && (src >= i || offPlace.has(order[src].id))) offPlace.add(q.id);
   });
+  const used = new Set(order.filter((q) => !offPlace.has(q.id)).map((q) => labels[q.id]));
+  const keys: Record<string, string> = {};
+  for (const q of order)
+    keys[q.id] = offPlace.has(q.id) ? uniqueName(labels[q.id], used) : labels[q.id];
   return keys;
 }
 

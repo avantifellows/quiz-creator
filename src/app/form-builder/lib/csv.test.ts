@@ -200,6 +200,44 @@ describe('formToSheetRows', () => {
     ]);
   });
 
+  it('also gives the follow-ups of a misplaced follow-up a Key no other row has', () => {
+    // Own review of #119: M (a follow-up of C, placed above it) is "4", so its follow-up F
+    // was "4a" — the same Key as D1, the real follow-up of D (= 4).
+    const choice = () => {
+      const q = newQuestion('single-choice');
+      q.options = [newOption('Yes'), newOption('No')];
+      return q;
+    };
+    const [q1, q2, m, c, d] = [choice(), newQuestion('subjective'), choice(), choice(), choice()];
+    const [q1a, f, d1] = [
+      newQuestion('subjective'),
+      newQuestion('subjective'),
+      newQuestion('subjective'),
+    ];
+    q1a.cond = { on: true, src: q1.id, opts: [q1.options[0].id] };
+    m.cond = { on: true, src: c.id, opts: [c.options[0].id] };
+    f.cond = { on: true, src: m.id, opts: [m.options[0].id] };
+    d1.cond = { on: true, src: d.id, opts: [d.options[0].id] };
+    const section = newSection('S');
+    section.questions = [q1, q1a, q2, m, f, c, d, d1];
+    const rows = formToSheetRows({
+      name: 'x',
+      header: '',
+      langs: { en: true, hi: false },
+      sections: [section],
+    });
+    expect(rows.slice(1).map((row) => [row[1], row[6]])).toEqual([
+      ['1', ''],
+      ['1a', '1'],
+      ['2', ''],
+      ['4 (2)', '3'],
+      ['4a (2)', '4 (2)'],
+      ['3', ''],
+      ['4', ''],
+      ['4a', '4'],
+    ]);
+  });
+
   it('never renames a section to a name another section already has', () => {
     // Review on #119: "Intro", "Intro", "Intro (2)" exported as Intro, Intro (2), Intro (2).
     const sections = ['Intro', 'Intro', 'Intro (2)', 'Section 4', ''].map((title) => {
