@@ -78,10 +78,33 @@ function optionsCell(q: Question, lang: Lang): string {
   }
 }
 
+/**
+ * The Key of each question: its label as the builder shows it (1, 1a, 2…). A follow-up placed
+ * above its trigger (possible only through a CSV import; the builder shows it as a problem) is
+ * labelled by its position, which can be another question's number, and the sheet needs every
+ * Key once. So it gets the first free "label (n)" instead; its Show if Question still names
+ * its trigger, so an import brings the same problem back and nothing else breaks.
+ */
+function sheetKeys(state: FormState): Record<string, string> {
+  const labels = questionLabels(state);
+  const order = state.sections.flatMap((s) => s.questions);
+  const position = new Map(order.map((q, i) => [q.id, i]));
+  const misplaced = (q: Question, i: number) => {
+    const src = q.cond.on && q.cond.src ? position.get(q.cond.src) : undefined;
+    return src != null && src >= i;
+  };
+  const used = new Set(order.filter((q, i) => !misplaced(q, i)).map((q) => labels[q.id]));
+  const keys: Record<string, string> = {};
+  order.forEach((q, i) => {
+    keys[q.id] = misplaced(q, i) ? uniqueName(labels[q.id], used) : labels[q.id];
+  });
+  return keys;
+}
+
 /** One row per question, the header row first. */
 export function formToSheetRows(state: FormState): string[][] {
   const hindi = state.langs.hi;
-  const labels = questionLabels(state);
+  const keys = sheetKeys(state);
   const questions = new Map(state.sections.flatMap((s) => s.questions).map((q) => [q.id, q]));
 
   const header = sheetColumns(hindi);
@@ -103,14 +126,14 @@ export function formToSheetRows(state: FormState): string[][] {
         : '';
       return [
         themes[sIndex],
-        labels[q.id],
+        keys[q.id],
         q.text.en.trim(),
         ...(hindi ? [q.text.hi.trim()] : []),
         q.type,
         optionsCell(q, 'en'),
         ...(hindi ? [optionsCell(q, 'hi')] : []),
         q.required ? 'Yes' : 'No',
-        trigger ? labels[trigger.id] : '',
+        trigger ? keys[trigger.id] : '',
         showIfOption,
       ];
     })

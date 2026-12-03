@@ -289,6 +289,26 @@ describe('formFromCsv — follow-ups', () => {
     expect(problemsOf(state, questions(state)[2])[0]).toMatch(/must come right after Q\.1/);
   });
 
+  it('downloads and imports a misplaced follow-up again without breaking other conditions', () => {
+    // Review on #119: the misplaced row's Key was "1", the same as the next question's.
+    const csv =
+      `${HEADER}\nSchool,a,Why not?,subjective,,Yes,c,No\n` +
+      'School,b,Do you study every day?,single-choice,"Yes\nNo",Yes,,\n' +
+      'School,b1,How many hours?,subjective,,Yes,b,Yes\n' +
+      'School,c,Do you like school?,single-choice,"Yes\nNo",Yes,,\n';
+    const first = imported(csv);
+    const again = imported(formToCsv(first));
+    const messages = (state: FormState) => formProblems(state).map((p) => p.message);
+    expect(messages(first)).toEqual([
+      'Its "Show only if" question must be an earlier choice question.',
+    ]);
+    expect(messages(again)).toEqual(messages(first));
+    const [why, , hours, school] = questions(again);
+    expect(why.cond.src).toBe(school.id);
+    expect(hours.cond.opts).toHaveLength(1);
+    expect(hours.importCond).toBeUndefined();
+  });
+
   it('names the trigger by its label, not by its CSV Key', () => {
     const state = imported(
       `${HEADER}\nA,study,Study?,single-choice,"Yes\nNo",,,\nA,hours,How long?,subjective,,,study,Maybe\n`

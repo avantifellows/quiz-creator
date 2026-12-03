@@ -173,6 +173,33 @@ describe('formToSheetRows', () => {
     expect(rows.slice(1).map((row) => row[0])).toEqual(['Habits', 'Section 2', 'Habits (2)']);
   });
 
+  it('gives a follow-up placed above its trigger a Key no other row has', () => {
+    // Review on #119: rows A (a follow-up of C), B, C exported as Key 1, 1, 2.
+    const why = newQuestion('subjective');
+    const study = newQuestion('single-choice');
+    study.options = [newOption('Yes'), newOption('No')];
+    const hours = newQuestion('subjective');
+    hours.cond = { on: true, src: study.id, opts: [study.options[0].id] };
+    const school = newQuestion('single-choice');
+    school.options = [newOption('Yes'), newOption('No')];
+    why.cond = { on: true, src: school.id, opts: [school.options[1].id] };
+    const section = newSection('School');
+    section.questions = [why, study, hours, school];
+    const rows = formToSheetRows({
+      name: 'x',
+      header: '',
+      langs: { en: true, hi: false },
+      sections: [section],
+    });
+    // Key, then Show if Question / Show if Option: the others keep their builder numbers.
+    expect(rows.slice(1).map((row) => [row[1], row[6], row[7]])).toEqual([
+      ['1 (2)', '2', 'No'],
+      ['1', '', ''],
+      ['1a', '1', 'Yes'],
+      ['2', '', ''],
+    ]);
+  });
+
   it('never renames a section to a name another section already has', () => {
     // Review on #119: "Intro", "Intro", "Intro (2)" exported as Intro, Intro (2), Intro (2).
     const sections = ['Intro', 'Intro', 'Intro (2)', 'Section 4', ''].map((title) => {
