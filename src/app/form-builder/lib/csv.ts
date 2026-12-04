@@ -121,12 +121,15 @@ export function formToSheetRows(state: FormState): string[][] {
   const rows = state.sections.flatMap((section, sIndex) =>
     section.questions.map((q) => {
       const trigger = q.cond.on && q.cond.src ? questions.get(q.cond.src) : undefined;
-      const showIfOption = trigger
-        ? trigger.options
-            .filter((o) => q.cond.opts.includes(o.id))
-            .map((o) => o.text.en.trim())
-            .join(', ')
-        : '';
+      const showIfTexts = trigger
+        ? trigger.options.filter((o) => q.cond.opts.includes(o.id)).map((o) => o.text.en.trim())
+        : [];
+      // Comma-separated, as the sheet loader reads it. If one of several options holds a comma
+      // itself, a comma list would be ambiguous: then one option per line (csvImport reads it;
+      // the sheet loader can't, as it couldn't read the comma list either).
+      const showIfOption = showIfTexts.join(
+        showIfTexts.length > 1 && showIfTexts.some((t) => t.includes(',')) ? '\n' : ', '
+      );
       return [
         themes[sIndex],
         keys[q.id],

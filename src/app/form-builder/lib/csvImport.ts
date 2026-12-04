@@ -54,7 +54,7 @@ export const COLUMN_GUIDE: { column: string; help: string }[] = [
   },
   {
     column: 'Show if Option',
-    help: 'For a follow-up: the option text(s) of that question that show it, separated by commas.',
+    help: 'For a follow-up: the option text(s) of that question that show it, separated by commas (or one per line, if an option itself has a comma).',
   },
   {
     column: 'Question (Hindi), Options (Hindi)',
@@ -151,23 +151,24 @@ export function fillOptions(q: Question, enCell: string, hiCell: string): void {
 }
 
 /**
- * The option ids a Show if Option cell names, like sessionCreator reads it: the whole cell as
- * one option first (an option's text may hold a comma), otherwise comma-separated texts.
- * Returns the texts that match no option, or more than one, as `unmatched`.
+ * The option ids a Show if Option cell names. One option per line if the cell has line breaks
+ * (what Download CSV writes when an option's text holds a comma); otherwise like sessionCreator
+ * reads it: the whole cell as one option first, then comma-separated texts. Returns the texts
+ * that match no option, or more than one, as `unmatched`. An option named twice counts once.
  */
 function matchOptions(trigger: Question, cell: string): { ids: string[]; unmatched: string[] } {
   const find = (text: string) => trigger.options.filter((o) => o.text.en.trim() === text);
   const whole = find(cell);
-  if (whole.length === 1) return { ids: [whole[0].id], unmatched: [] };
+  if (!cell.includes('\n') && whole.length === 1) return { ids: [whole[0].id], unmatched: [] };
   const ids: string[] = [];
   const unmatched: string[] = [];
   for (const part of cell
-    .split(',')
+    .split(cell.includes('\n') ? /\r?\n/ : ',')
     .map((p) => p.trim())
     .filter(Boolean)) {
     const found = find(part);
-    if (found.length === 1) ids.push(found[0].id);
-    else unmatched.push(part);
+    if (found.length !== 1) unmatched.push(part);
+    else if (!ids.includes(found[0].id)) ids.push(found[0].id);
   }
   return { ids, unmatched };
 }

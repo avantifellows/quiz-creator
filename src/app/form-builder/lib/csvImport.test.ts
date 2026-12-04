@@ -409,6 +409,50 @@ describe('formFromCsv — follow-ups', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  it('round-trips a condition on several options when one of them has a comma', () => {
+    // Deepansh's review on #119: "Yes, I already have this, No" could not be read back.
+    const trigger = newQuestion('single-choice');
+    trigger.text = { en: 'Do you have a phone?', hi: '' };
+    trigger.options = [newOption('Yes, I already have this'), newOption('No'), newOption('Maybe')];
+    const followUp = newQuestion('subjective');
+    followUp.text = { en: 'Why?', hi: '' };
+    followUp.cond = {
+      on: true,
+      src: trigger.id,
+      opts: [trigger.options[0].id, trigger.options[1].id],
+    };
+    const section = newSection('S');
+    section.questions = [trigger, followUp];
+    const form: FormState = {
+      name: 'x',
+      header: '',
+      langs: { en: true, hi: false },
+      sections: [section],
+    };
+    // Written one option per line, since a comma list would be ambiguous.
+    expect(formToSheetRows(form)[2][7]).toBe('Yes, I already have this\nNo');
+    const [t, f] = questions(imported(formToCsv(form)));
+    expect(f.importCond).toBeUndefined();
+    expect(f.cond.opts).toEqual([t.options[0].id, t.options[1].id]);
+    // A single option with a comma stays as it is (the sheet loader reads it as a whole).
+    followUp.cond.opts = [trigger.options[0].id];
+    expect(formToSheetRows(form)[2][7]).toBe('Yes, I already have this');
+    // Without commas in the options, still comma-separated.
+    followUp.cond.opts = [trigger.options[1].id, trigger.options[2].id];
+    expect(formToSheetRows(form)[2][7]).toBe('No, Maybe');
+  });
+
+  it('reads one option per line, and counts an option named twice once', () => {
+    const state = imported(
+      `${HEADER}\nA,1,Study?,single-choice,"Yes, a lot\nNo\nSometimes",,,\n` +
+        'A,1a,Why?,subjective,,,1,"Yes, a lot\nSometimes"\n' +
+        'A,1b,How?,subjective,,,1,"No, No"\n'
+    );
+    const [study, why, how] = questions(state);
+    expect(why.cond.opts).toEqual([study.options[0].id, study.options[2].id]);
+    expect(how.cond.opts).toEqual([study.options[1].id]);
+  });
+
   it('names the trigger by its label, not by its CSV Key', () => {
     const state = imported(
       `${HEADER}\nA,study,Study?,single-choice,"Yes\nNo",,,\nA,hours,How long?,subjective,,,study,Maybe\n`
