@@ -454,7 +454,9 @@ export function formProblems(state: FormState): FormProblem[] {
         issue(
           `Imported as subjective: the CSV's Question Type ${
             q.importType.type ? `"${q.importType.type}" isn't supported` : 'was empty'
-          }. Pick a type, or keep it as subjective.${options ? ` Its Options were: ${options}` : ''}`
+          }. Pick a type (its options are filled in from the CSV), or keep it as subjective.${
+            options ? ` Its Options were: ${options}` : ''
+          }`
         );
       }
       if (CHOICE_TYPES.includes(q.type)) {

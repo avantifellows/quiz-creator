@@ -17,6 +17,7 @@ import {
   newQuestion,
   newSection,
 } from './model';
+import { fillOptions } from './csvImport';
 
 export type Action =
   | { type: 'set-name'; value: string }
@@ -145,6 +146,8 @@ export function reducer(state: FormState, action: Action): FormState {
       if (q) {
         const from = q.type;
         q.type = action.value;
+        // Imported as subjective (D30): the type the author picks gets the CSV's options.
+        if (q.importType) fillOptions(q, q.importType.options, q.importType.optionsHi);
         delete q.importType;
         if (CHOICE_TYPES.includes(q.type) && q.options.length === 0)
           q.options = [newOption(), newOption()];

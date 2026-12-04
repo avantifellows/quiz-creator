@@ -147,6 +147,17 @@ describe('formFromCsv — rows', () => {
       { en: 'Other', hi: 'अन्य' },
     ]);
     expect(q2.options.map((o) => o.text.en)).toEqual(['Home', 'Other']);
+    // "Other" given only in Hindi is "Other" too, not an extra empty option (Deepansh's review).
+    const [q3] = questions(
+      imported(
+        `${HEADER},Question (Hindi),Options (Hindi)\nA,1,Where?,single-choice-other,"Home\nSchool",,,,कहाँ,"घर\nस्कूल\nअन्य"\n`
+      )
+    );
+    expect(q3.options.map((o) => o.text)).toEqual([
+      { en: 'Home', hi: 'घर' },
+      { en: 'School', hi: 'स्कूल' },
+      { en: 'Other', hi: 'अन्य' },
+    ]);
     expect([q1.required, q2.required]).toEqual([true, false]);
   });
 
@@ -172,11 +183,55 @@ describe('formFromCsv — rows', () => {
     const [q] = questions(state);
     expect(q.type).toBe('subjective');
     expect(problemsOf(state, q)).toEqual([
-      'Imported as subjective: the CSV\'s Question Type "matrix-numerical" isn\'t supported. Pick a type, or keep it as subjective. Its Options were: SUBJECTS: / Maths / Physics',
+      'Imported as subjective: the CSV\'s Question Type "matrix-numerical" isn\'t supported. Pick a type (its options are filled in from the CSV), or keep it as subjective. Its Options were: SUBJECTS: / Maths / Physics',
     ]);
     expect(problemsOf(reducer(state, { type: 'keep-imported-type', qid: q.id }), q)).toEqual([]);
     state = reducer(state, { type: 'set-qtype', qid: q.id, value: 'single-choice' });
     expect(problemsOf(state, q)).not.toContainEqual(expect.stringMatching(/^Imported/));
+  });
+});
+
+describe('formFromCsv — picking a type for a question imported as subjective', () => {
+  // Deepansh's review on #119: the CSV's options were lost, leaving two empty options.
+  const csv =
+    `${HEADER},Question (Hindi),Options (Hindi)\n` +
+    'S,1,Do you study?,single-choise,"Yes\n\nMaybe",Yes,,,पढ़ते?,"हाँ\nनहीं\nशायद"\n' +
+    'S,2,Rate,matrix-rate,"RATING_SCALE:\nLow\nHigh\n\nSUBJECTS:\nMaths",Yes,,,र,' +
+    '"RATING_SCALE:\nकम\nज़्यादा\n\nSUBJECTS:\nगणित"\n';
+
+  it('fills the options in from the CSV, English and Hindi, for the type picked', () => {
+    let state = imported(csv);
+    const [study, rate] = questions(state);
+    state = reducer(state, { type: 'set-qtype', qid: study.id, value: 'single-choice' });
+    state = reducer(state, { type: 'set-qtype', qid: rate.id, value: 'matrix-rating' });
+    const [q1, q2] = questions(state);
+    expect(q1.options.map((o) => o.text)).toEqual([
+      { en: 'Yes', hi: 'हाँ' },
+      { en: '', hi: 'नहीं' },
+      { en: 'Maybe', hi: 'शायद' },
+    ]);
+    expect(q2.scale).toEqual({ en: 'Low, High', hi: 'कम, ज़्यादा' });
+    expect(q2.rows.map((r) => r.text)).toEqual([{ en: 'Maths', hi: 'गणित' }]);
+    expect([q1.importType, q2.importType]).toEqual([undefined, undefined]);
+    // The empty English option is left for the Save checks, as on import.
+    expect(problemsOf(state, q1)).toEqual(['An option has no text.']);
+  });
+
+  it('adds "Other" once for single-choice-other; a later type change fills nothing in again', () => {
+    let state = imported(csv);
+    const [study] = questions(state);
+    state = reducer(state, { type: 'set-qtype', qid: study.id, value: 'single-choice-other' });
+    expect(questions(state)[0].options.map((o) => o.text.en)).toEqual([
+      'Yes',
+      '',
+      'Maybe',
+      'Other',
+    ]);
+    state = reducer(state, { type: 'set-qtype', qid: study.id, value: 'subjective' });
+    state = reducer(state, { type: 'set-qtype', qid: study.id, value: 'multi-choice' });
+    // The note is gone, so nothing is filled in again: the options stay as edited, as for
+    // any type change.
+    expect(questions(state)[0].options.map((o) => o.text.en)).toEqual(['Yes', '', 'Maybe']);
   });
 });
 

@@ -109,27 +109,45 @@ function rowQuestion(
   const rawType = cell('Question Type');
   const known = QUESTION_TYPES.find((t) => t === rawType.toLowerCase());
   const q = newQuestion(known ?? 'subjective');
-  if (!known) q.importType = { type: rawType, options: cell('Options') };
+  if (!known)
+    q.importType = {
+      type: rawType,
+      options: rawCell('Options'),
+      optionsHi: rawCell(HINDI_COLUMNS[1]),
+    };
   q.text = { en: cell('Question'), hi: cell(HINDI_COLUMNS[0]) };
   q.required = cell('Mandatory').toLowerCase() !== 'no';
+  fillOptions(q, rawCell('Options'), rawCell(HINDI_COLUMNS[1]));
+  return q;
+}
 
-  const en = lines(rawCell('Options'));
-  const hi = lines(rawCell(HINDI_COLUMNS[1]));
+/** Is this option "Other"? The English text, or (no English) the Hindi "अन्य". */
+const isOther = (o: Option) =>
+  o.text.en.trim().toLowerCase() === OTHER_OPTION_TEXT.en.toLowerCase() ||
+  (!o.text.en.trim() && o.text.hi.trim() === OTHER_OPTION_TEXT.hi);
+
+/**
+ * Set a question's options (or matrix rows and scale) from its English and Hindi Options
+ * cells, for its type; a subjective question has none. Used on import, and when the author
+ * picks a type for a question imported as subjective (reducer `set-qtype`).
+ */
+export function fillOptions(q: Question, enCell: string, hiCell: string): void {
+  const en = lines(enCell);
+  const hi = lines(hiCell);
   if (q.type === 'single-choice' || q.type === 'multi-choice') {
     q.options = pairLines(en, hi);
   } else if (q.type === 'single-choice-other') {
     // The sheet lists the real options; "Other" is always the last one (added if not written).
     const options = pairLines(en, hi);
     const last = options[options.length - 1];
-    if (last && last.text.en.toLowerCase() === OTHER_OPTION_TEXT.en.toLowerCase()) options.pop();
+    if (last && isOther(last)) options.pop();
     q.options = [...options, newOption(OTHER_OPTION_TEXT.en, OTHER_OPTION_TEXT.hi)];
   } else if (q.type === 'matrix-rating') {
-    const enMatrix = matrixCell(rawCell('Options'));
-    const hiMatrix = matrixCell(rawCell(HINDI_COLUMNS[1]));
+    const enMatrix = matrixCell(enCell);
+    const hiMatrix = matrixCell(hiCell);
     q.scale = { en: enMatrix.scale.join(', '), hi: hiMatrix.scale.join(', ') };
     q.rows = pairLines(enMatrix.rows, hiMatrix.rows);
   }
-  return q;
 }
 
 /**
