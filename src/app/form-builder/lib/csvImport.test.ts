@@ -4,6 +4,7 @@
 // CSV (the Download CSV format) -> an unsaved form (decision D30).
 import { formToCsv, formToSheetRows } from './csv';
 import { formFromCsv, templateForm } from './csvImport';
+import { toDefinition } from './definition';
 import { formProblems, newOption, newQuestion, newSection, seedExample } from './model';
 import { reducer } from './reducer';
 import { FormState, Question } from './types';
@@ -321,24 +322,36 @@ describe('formFromCsv — follow-ups', () => {
     expect(problemsOf(state, questions(state)[2])[0]).toMatch(/must come right after Q\.1/);
   });
 
-  it('downloads and imports a misplaced follow-up again without breaking other conditions', () => {
-    // Review on #119: the misplaced row's Key was "1", the same as the next question's.
-    const csv =
+  it('does not link a trigger below, itself or a non-choice question, and notes why', () => {
+    // Deepansh's review on #119: such a show_if made quiz-backend refuse even a draft (422).
+    const state = imported(
       `${HEADER}\nSchool,a,Why not?,subjective,,Yes,c,No\n` +
-      'School,b,Do you study every day?,single-choice,"Yes\nNo",Yes,,\n' +
-      'School,b1,How many hours?,subjective,,Yes,b,Yes\n' +
-      'School,c,Do you like school?,single-choice,"Yes\nNo",Yes,,\n';
-    const first = imported(csv);
-    const again = imported(formToCsv(first));
-    const messages = (state: FormState) => formProblems(state).map((p) => p.message);
-    expect(messages(first)).toEqual([
-      'Its "Show only if" question must be an earlier choice question.',
+        'School,b,Do you study every day?,single-choice,"Yes\nNo",Yes,,\n' +
+        'School,b1,How many hours?,subjective,,Yes,b,Yes\n' +
+        'School,c,Do you like school?,single-choice,"Yes\nNo",Yes,,\n' +
+        'School,s,Myself?,single-choice,"Yes\nNo",Yes,s,Yes\n' +
+        'School,t,Any comments?,subjective,,Yes,,\n' +
+        'School,t1,More?,subjective,,Yes,t,Yes\n'
+    );
+    const [why, , hours, , self, , more] = questions(state);
+    expect([why, self, more].map((q) => [q.cond.src, q.importCond])).toEqual([
+      [
+        null,
+        expect.stringMatching(/^Show if Question "c" is a question below this one; a follow-up/),
+      ],
+      [null, expect.stringMatching(/^Show if Question "s" is this question itself;/)],
+      [null, expect.stringMatching(/^Show if Question "t" is not a choice question,/)],
     ]);
-    expect(messages(again)).toEqual(messages(first));
-    const [why, , hours, school] = questions(again);
-    expect(why.cond.src).toBe(school.id);
-    expect(hours.cond.opts).toHaveLength(1);
+    expect(hours.cond.src).not.toBeNull();
     expect(hours.importCond).toBeUndefined();
+    // Nothing quiz-backend would refuse reaches it: these questions have no show_if.
+    const sent = toDefinition(state).sections.flatMap((sec) => sec.questions);
+    expect(sent.filter((q) => q.show_if).map((q) => q.text.en)).toEqual(['How many hours?']);
+    // Download CSV no longer gives the misplaced row another question's Key.
+    const keys = formToSheetRows(state)
+      .slice(1)
+      .map((row) => row[1]);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 
   it('names the trigger by its label, not by its CSV Key', () => {

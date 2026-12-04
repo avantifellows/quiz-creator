@@ -7,6 +7,8 @@
  * the imported form opens. Two problems the builder can't show by itself are noted on the
  * question (`importType`, `importCond`, builder-only): a Question Type the builder doesn't have
  * (imported as subjective) and a Show if Question / Show if Option that can't be followed.
+ * These notes are never stored, so the builder doesn't save the form, not even as a draft,
+ * until they are resolved (otherwise a draft could be stored as complete, i.e. ready).
  */
 
 import Papa from 'papaparse';
@@ -242,6 +244,7 @@ export function formFromCsv(text: string, fileName: string): CsvImportResult {
   // Option texts that matched nothing are noted once every condition is set, so the note can
   // name the trigger by the label the author sees (1, 2a), not by its CSV Key.
   const unmatchedOptions: { q: Question; trigger: Question; texts: string[] }[] = [];
+  const position = new Map(sections.flatMap((sec) => sec.questions).map((q, i) => [q, i]));
   for (const { q, key, options } of conditions) {
     q.cond = { on: true, src: null, opts: [] };
     const triggers = key ? (byKey.get(key) ?? []) : [];
@@ -251,14 +254,21 @@ export function formFromCsv(text: string, fileName: string): CsvImportResult {
       q.importCond = `Show if Question "${key}": ${
         triggers.length ? 'more than one row has this Key' : 'no row has this Key'
       }. ${REDO_CONDITION}`;
+    } else if (position.get(triggers[0])! >= position.get(q)!) {
+      // Not linked: quiz-backend refuses such a show_if outright (422), even in a draft.
+      q.importCond = `Show if Question "${key}" is ${
+        triggers[0] === q ? 'this question itself' : 'a question below this one'
+      }; a follow-up must come after the question it depends on. ${REDO_CONDITION}`;
+    } else if (!CHOICE_TYPES.includes(triggers[0].type)) {
+      q.importCond = `Show if Question "${key}" is not a choice question, so it has no options to show this question. ${REDO_CONDITION}`;
     } else {
       q.cond.src = triggers[0].id;
-      if (CHOICE_TYPES.includes(triggers[0].type) && options) {
+      if (options) {
         const { ids, unmatched } = matchOptions(triggers[0], options);
         q.cond.opts = ids;
         if (unmatched.length) unmatchedOptions.push({ q, trigger: triggers[0], texts: unmatched });
       }
-      // An empty Show if Option, or a trigger that isn't a choice question, is shown by the
+      // An empty Show if Option, or a follow-up not right after its trigger, is shown by the
       // builder's own checks.
     }
   }

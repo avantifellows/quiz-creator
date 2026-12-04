@@ -40,7 +40,7 @@ import { createForm, saveForm } from '@/services/forms';
 import { downloadFormCsv } from '../lib/csv';
 import { IMPORT_STORAGE_KEY } from '../lib/csvImport';
 import { toDefinition } from '../lib/definition';
-import { FormProblem, formProblems, newForm } from '../lib/model';
+import { FormProblem, allQuestions, formProblems, newForm } from '../lib/model';
 import { reducer } from '../lib/reducer';
 import { FormState } from '../lib/types';
 import { FieldLabel } from './fields';
@@ -79,6 +79,13 @@ export function FormBuilder({
   // What is still missing. Highlighted on the cards once a "Save" found problems, and kept
   // up to date as the author fixes them (each fixed problem disappears).
   const problems = useMemo(() => formProblems(state), [state]);
+  // Notes from a CSV import (D30) live only here, never in the stored form: a draft saved with
+  // them would lose them and could be stored as complete (ready for sessions). So they must be
+  // resolved before any save.
+  const importNotesLeft = useMemo(
+    () => allQuestions(state).some((q) => q.importType || q.importCond),
+    [state]
+  );
   const [showProblems, setShowProblems] = useState(imported);
   const [problemsOpen, setProblemsOpen] = useState(() => imported && problems.length > 0);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -145,6 +152,14 @@ export function FormBuilder({
     if (!asDraft && problems.length > 0) {
       setShowProblems(true);
       setProblemsOpen(true);
+      return;
+    }
+    if (asDraft && importNotesLeft) {
+      setShowProblems(true);
+      setProblemsOpen(true);
+      toast.error('Fix the notes from the CSV import first', {
+        description: "They can't be kept in a draft. Everything else can be fixed later.",
+      });
       return;
     }
     startSaving(async () => {
@@ -373,8 +388,9 @@ export function FormBuilder({
               {imported ? 'Imported — some things need fixing' : 'Some things are missing'}
             </DialogTitle>
             <DialogDescription>
-              Fix these to save the form, or use Save as draft to keep working on it later. Click
-              one to go to it.
+              {importNotesLeft
+                ? "Fix these to save the form. Notes from the CSV import (a type or a condition the builder couldn't take over) must be fixed even for Save as draft; the rest can wait. Click one to go to it."
+                : 'Fix these to save the form, or use Save as draft to keep working on it later. Click one to go to it.'}
             </DialogDescription>
           </DialogHeader>
           <ul className='flex flex-col gap-1'>
