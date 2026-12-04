@@ -180,5 +180,6 @@ export function downloadFormCsv(state: FormState): void {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Not right away: some browsers (Safari, Firefox) can still be starting the download.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

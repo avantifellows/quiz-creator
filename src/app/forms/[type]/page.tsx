@@ -23,7 +23,7 @@ interface Props {
  */
 export default async function FormBuilderPage({ params: { type }, searchParams }: Props) {
   if (type === 'create') {
-    if (searchParams.import) return <ImportedFormBuilder />;
+    if (searchParams.import === '1') return <ImportedFormBuilder />;
     if (!searchParams.from) return <FormBuilder mode='create' />;
     const source = await getForm(searchParams.from);
     if (!source) notFound();

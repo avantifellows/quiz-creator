@@ -178,7 +178,11 @@ const REDO_CONDITION =
 
 /** Parse a CSV file's text into an unsaved form; the title comes from the file name. */
 export function formFromCsv(text: string, fileName: string): CsvImportResult {
-  const parsed = Papa.parse<string[]>(text.replace(/^\uFEFF/, ''), { skipEmptyLines: 'greedy' });
+  // Always a comma: left to guess, Papa could take a file for tab- or semicolon-separated.
+  const parsed = Papa.parse<string[]>(text.replace(/^\uFEFF/, ''), {
+    delimiter: ',',
+    skipEmptyLines: 'greedy',
+  });
   const quoteError = parsed.errors.find((e) => e.type === 'Quotes');
   if (quoteError)
     return {
@@ -354,3 +358,46 @@ export function templateForm(): FormState {
 
 /** Where the Forms list's import dialog leaves the parsed form for /forms/create?import=1. */
 export const IMPORT_STORAGE_KEY = 'form-builder:csv-import';
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const isText = (v: unknown) => isObject(v) && typeof v.en === 'string' && typeof v.hi === 'string';
+const isOptionList = (v: unknown) =>
+  Array.isArray(v) && v.every((o) => isObject(o) && typeof o.id === 'string' && isText(o.text));
+
+/**
+ * Is a stored import (sessionStorage) a form the builder can open? It is written by this
+ * app, but may be from an older version of it or edited by hand, and a bad one would crash
+ * the builder; then the page says there is nothing to show instead.
+ */
+export function isStoredImport(value: unknown): value is FormState {
+  return (
+    isObject(value) &&
+    typeof value.name === 'string' &&
+    typeof value.header === 'string' &&
+    isObject(value.langs) &&
+    typeof value.langs.hi === 'boolean' &&
+    Array.isArray(value.sections) &&
+    value.sections.every(
+      (s) =>
+        isObject(s) &&
+        typeof s.id === 'string' &&
+        typeof s.title === 'string' &&
+        Array.isArray(s.questions) &&
+        s.questions.every(
+          (q) =>
+            isObject(q) &&
+            typeof q.id === 'string' &&
+            QUESTION_TYPES.includes(q.type as QuestionType) &&
+            isText(q.text) &&
+            isOptionList(q.options) &&
+            isOptionList(q.rows) &&
+            isText(q.scale) &&
+            typeof q.required === 'boolean' &&
+            isObject(q.cond) &&
+            typeof q.cond.on === 'boolean' &&
+            (q.cond.src === null || typeof q.cond.src === 'string') &&
+            Array.isArray(q.cond.opts)
+        )
+    )
+  );
+}

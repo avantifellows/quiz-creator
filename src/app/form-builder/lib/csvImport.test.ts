@@ -3,7 +3,7 @@
  */
 // CSV (the Download CSV format) -> an unsaved form (decision D30).
 import { formToCsv, formToSheetRows } from './csv';
-import { formFromCsv, templateForm } from './csvImport';
+import { formFromCsv, isStoredImport, templateForm } from './csvImport';
 import { toDefinition } from './definition';
 import { formProblems, newOption, newQuestion, newSection, seedExample } from './model';
 import { reducer } from './reducer';
@@ -112,6 +112,15 @@ describe('formFromCsv — column names', () => {
     });
     // Empty extra cells (a trailing comma) are still fine.
     expect(formFromCsv(`${HEADER}\nS,1,Why?,subjective,,Yes,,,,\n`, 'x.csv').ok).toBe(true);
+  });
+
+  it('always splits on commas (a semicolon-separated file is refused, not guessed)', () => {
+    const result = formFromCsv(
+      `${HEADER.replace(/,/g, ';')}\nA;1;Why?;subjective;;Yes;;\n`,
+      'x.csv'
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]).toMatch(/^Missing column\(s\): "Theme", "Key"/);
   });
 
   it('refuses a file with no rows, an empty file and an unclosed quote', () => {
@@ -465,5 +474,17 @@ describe('formFromCsv — follow-ups', () => {
     expect(problemsOf(state, questions(state)[1])[0]).toMatch(
       /^Show if Option is filled in but Show if Question is empty\./
     );
+  });
+});
+
+describe('isStoredImport', () => {
+  it('accepts an imported form as stored, and refuses anything else', () => {
+    const state = imported(formToCsv(templateForm()));
+    expect(isStoredImport(JSON.parse(JSON.stringify(state)))).toBe(true);
+    const broken = JSON.parse(JSON.stringify(state));
+    delete broken.sections[0].questions[0].cond;
+    expect(isStoredImport(broken)).toBe(false);
+    expect(isStoredImport({ ...state, sections: 'x' })).toBe(false);
+    expect([null, 'x', 42, []].map(isStoredImport)).toEqual([false, false, false, false]);
   });
 });

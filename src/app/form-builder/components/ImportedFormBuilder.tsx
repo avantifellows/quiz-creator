@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { IMPORT_STORAGE_KEY } from '../lib/csvImport';
+import { IMPORT_STORAGE_KEY, isStoredImport } from '../lib/csvImport';
 import { FormState } from '../lib/types';
 import { FormBuilder } from './FormBuilder';
 
@@ -17,7 +17,8 @@ export function ImportedFormBuilder() {
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem(IMPORT_STORAGE_KEY);
-      setForm(stored ? (JSON.parse(stored) as FormState) : null);
+      const parsed: unknown = stored ? JSON.parse(stored) : null;
+      setForm(isStoredImport(parsed) ? parsed : null);
     } catch {
       setForm(null);
     }
