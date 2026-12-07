@@ -114,6 +114,7 @@ export const Grades = [6, 7, 8, 9, 10, 11, 12, 13] as const;
 export const MARKING_SCHEMES = {
   '4,-1': '4,-1',
   '1, 0': '1, 0',
+  '1,-0.25': '1,-0.25',
 } as const;
 
 export enum STATUS {
