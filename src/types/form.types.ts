@@ -27,6 +27,16 @@ function isPositiveIntParam(url: URL, key: string, required: boolean): boolean {
   return /^\d+$/.test(rawValue) && Number(rawValue) > 0;
 }
 
+/** True for a new-CMS (nex-gen-cms) test link, whose marks live on each question. */
+export function isNewCmsUrl(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    return NEW_CMS_HOSTS.has(new URL(value).hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function isValidCmsUrl(value: string): boolean {
   try {
     const url = new URL(value);

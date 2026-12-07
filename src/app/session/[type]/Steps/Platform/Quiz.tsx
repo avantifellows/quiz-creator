@@ -28,6 +28,7 @@ import { useParams } from 'next/navigation';
 import { useCallback, useMemo, type FC } from 'react';
 import React from 'react';
 import { handleNextStepFields } from '../helper';
+import { defaultMarkingScheme } from '@/lib/marking-scheme';
 
 const QuizForm: FC = () => {
   const { type } = useParams<SessionParams>();
@@ -346,7 +347,6 @@ const QuizForm: FC = () => {
 
   const onSubmit = useCallback(
     (data: quizFields) => {
-      const isHomework = data.testType === 'homework';
       const isForm = data.testType === 'form';
       const isBuilderForm = isForm && data.formSource !== 'sheet';
 
@@ -364,7 +364,12 @@ const QuizForm: FC = () => {
           test_purpose: data.testPurpose,
           test_type: data.testType,
           gurukul_format_type: data.gurukulFormatType, // Allow editing in edit mode
-          marking_scheme: isHomework || isForm ? MARKING_SCHEMES['1, 0'] : MARKING_SCHEMES['4,-1'],
+          // Kept as is on edit: it used to be reset to "4,-1" on every save, which undid a
+          // fixed CLAT "1,-0.25", so the next Regenerate could rebuild the quiz at +4/-1.
+          marking_scheme: isEditMode
+            ? (formData.meta_data?.marking_scheme ??
+              defaultMarkingScheme({ ...data, testType: formData.meta_data?.test_type }))
+            : defaultMarkingScheme(data),
           optional_limits:
             isEditMode && !isForm ? formData.meta_data?.optional_limits : data.optionalLimit,
           is_advanced_format: isForm ? false : data.isAdvancedFormat,
