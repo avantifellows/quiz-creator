@@ -158,6 +158,18 @@ export function QuestionCard({
     >
       <div className='p-5'>
         <ProblemList problems={problems} />
+        {q.importType && (
+          // Imported from a CSV with a type the builder doesn't have (decision D30).
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='mb-3 mt-2'
+            onClick={() => dispatch({ type: 'keep-imported-type', qid: q.id })}
+          >
+            Keep as subjective
+          </Button>
+        )}
         {/* question text + answer type on one line */}
         <div className='flex flex-col gap-3 sm:flex-row sm:items-start'>
           <span className='mt-2 inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-xs font-bold text-primary-foreground'>

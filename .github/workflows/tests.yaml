@@ -50,6 +50,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Pinned to Chrome 157: Cypress 15 aborts the second spec on Chrome 158
+      # ("* is not a valid URL", cypress-io/cypress#35195, fixed in Cypress 16.3).
+      # Remove the pin (and use `browser: chrome`) once Cypress is upgraded.
+      - name: Install Chrome 157
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v2
+        with:
+          chrome-version: 157
+
       - name: Cypress run (Chrome)
         uses: cypress-io/github-action@v7
         env:
@@ -61,7 +70,7 @@ jobs:
           build: npm run build
           start: npm run start
           wait-on: 'http://localhost:3000'
-          browser: chrome
+          browser: ${{ steps.setup-chrome.outputs.chrome-path }}
 
   e2e-tests-firefox:
     runs-on: ubuntu-22.04

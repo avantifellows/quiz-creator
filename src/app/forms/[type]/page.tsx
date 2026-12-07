@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { FormBuilder } from '@/app/form-builder/components/FormBuilder';
+import { ImportedFormBuilder } from '@/app/form-builder/components/ImportedFormBuilder';
 import { duplicateForm, fromDefinition } from '@/app/form-builder/lib/definition';
 import { getForm } from '@/services/forms';
 
@@ -11,16 +12,18 @@ export const metadata: Metadata = {
 
 interface Props {
   params: { type: string };
-  searchParams: { id?: string; from?: string; preview?: string };
+  searchParams: { id?: string; from?: string; preview?: string; import?: string };
 }
 
 /**
- * `/forms/create` (empty, or `?from=<id>`: a copy of that form, stored only when saved — D20)
+ * `/forms/create` (empty, or `?from=<id>`: a copy of that form, stored only when saved — D20;
+ * `?import=1`: the form just imported from a CSV on the Forms list — D30)
  * and `/forms/edit?id=<id>` (`&preview=1` opens straight in the preview; a form used by a
  * session opens read-only — D13).
  */
 export default async function FormBuilderPage({ params: { type }, searchParams }: Props) {
   if (type === 'create') {
+    if (searchParams.import === '1') return <ImportedFormBuilder />;
     if (!searchParams.from) return <FormBuilder mode='create' />;
     const source = await getForm(searchParams.from);
     if (!source) notFound();

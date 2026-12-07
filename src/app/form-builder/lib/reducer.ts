@@ -17,6 +17,7 @@ import {
   newQuestion,
   newSection,
 } from './model';
+import { fillOptions } from './csvImport';
 
 export type Action =
   | { type: 'set-name'; value: string }
@@ -30,6 +31,8 @@ export type Action =
   | { type: 'del-question'; qid: string }
   | { type: 'set-qtext'; qid: string; lang: Lang; value: string }
   | { type: 'set-qtype'; qid: string; value: QuestionType }
+  // Keep a question imported as subjective (its CSV type wasn't supported) as it is.
+  | { type: 'keep-imported-type'; qid: string }
   | { type: 'set-required'; qid: string; value: boolean }
   | { type: 'add-option'; qid: string }
   | { type: 'del-option'; qid: string; oid: string }
@@ -143,6 +146,9 @@ export function reducer(state: FormState, action: Action): FormState {
       if (q) {
         const from = q.type;
         q.type = action.value;
+        // Imported as subjective (D30): the type the author picks gets the CSV's options.
+        if (q.importType) fillOptions(q, q.importType.options, q.importType.optionsHi);
+        delete q.importType;
         if (CHOICE_TYPES.includes(q.type) && q.options.length === 0)
           q.options = [newOption(), newOption()];
         syncOtherOption(q, from);
@@ -150,6 +156,11 @@ export function reducer(state: FormState, action: Action): FormState {
         // can't be a trigger option — prune dependents.
         pruneConditions(s);
       }
+      return s;
+    }
+    case 'keep-imported-type': {
+      const q = findQ(s, action.qid);
+      if (q) delete q.importType;
       return s;
     }
     case 'set-required': {
@@ -202,12 +213,16 @@ export function reducer(state: FormState, action: Action): FormState {
     }
     case 'cond-toggle': {
       const q = findQ(s, action.qid);
-      if (q) q.cond.on = action.value;
+      if (q) {
+        q.cond.on = action.value;
+        delete q.importCond;
+      }
       return s;
     }
     case 'cond-src': {
       const q = findQ(s, action.qid);
       if (q) {
+        delete q.importCond;
         q.cond.src = action.src;
         q.cond.opts = [];
       }
@@ -216,6 +231,7 @@ export function reducer(state: FormState, action: Action): FormState {
     case 'cond-opt': {
       const q = findQ(s, action.qid);
       if (q) {
+        delete q.importCond;
         if (action.checked) {
           if (!q.cond.opts.includes(action.oid)) q.cond.opts.push(action.oid);
         } else {
